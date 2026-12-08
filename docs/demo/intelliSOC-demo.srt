@@ -1,0 +1,171 @@
+1
+00:00:00,450 --> 00:00:06,240
+This is intelli-SOC, an AI-driven threat detection and simulation engine.
+
+2
+00:00:06,690 --> 00:00:11,944
+It watches network traffic and endpoint activity, detects attacks with machine learning,
+
+3
+00:00:11,944 --> 00:00:16,720
+explains every decision, and hands the analyst a ready-to-run response playbook.
+
+4
+00:00:18,520 --> 00:00:23,310
+The whole project runs as four Docker containers on an isolated lab network.
+
+5
+00:00:23,740 --> 00:00:27,490
+A Kali Linux attacker container generates real attack traffic.
+
+6
+00:00:27,760 --> 00:00:34,263
+The victim container runs the detection agent: Scapy captures packets, auditd and psutil
+
+7
+00:00:34,263 --> 00:00:37,810
+watch processes, and FastAPI serves the results.
+
+8
+00:00:38,380 --> 00:00:42,870
+Redis streams the incidents, and a React dashboard shows them in real time.
+
+9
+00:00:44,830 --> 00:00:47,340
+Every connection goes through the same pipeline.
+
+10
+00:00:47,970 --> 00:00:54,491
+Packets are grouped into flows and turned into 16 CICIDS-style features, like duration,
+
+11
+00:00:54,491 --> 00:00:56,440
+packet rate and TCP flags.
+
+12
+00:00:56,670 --> 00:01:03,120
+An XGBoost model classifies each flow, and SHAP explains which features drove that decision.
+
+13
+00:01:03,930 --> 00:01:10,980
+Finally, a correlation layer applies rules, merges duplicates, and maps each incident to MITRE ATT&CK.
+
+14
+00:01:12,960 --> 00:01:17,390
+Starting everything takes a single command: docker compose up.
+
+15
+00:01:17,980 --> 00:01:22,863
+Redis, the agent, the dashboard and the attacker come up healthy, and the health check
+
+16
+00:01:22,863 --> 00:01:24,510
+confirms the model is loaded.
+
+17
+00:01:26,210 --> 00:01:29,560
+Now we launch the attack scenarios from the attacker container.
+
+18
+00:01:29,950 --> 00:01:35,867
+An SSH brute force, C2 beaconing, lateral movement, a 50 MB data exfiltration, and a
+
+19
+00:01:35,867 --> 00:01:39,460
+harmless backup job that should not raise an alarm.
+
+20
+00:01:41,320 --> 00:01:48,650
+This is the dashboard, with Incidents, Timeline, MITRE ATT&CK and the Simulation Lab in the sidebar.
+
+21
+00:01:49,200 --> 00:01:53,590
+As the sensor captures traffic, incidents stream in over a WebSocket.
+
+22
+00:01:53,820 --> 00:01:59,150
+The summary tiles, the severity bar, and the threat type breakdown all update live.
+
+23
+00:02:01,010 --> 00:02:05,956
+Expanding an incident shows the source and destination, the model's confidence, the rule
+
+24
+00:02:05,956 --> 00:02:07,980
+that fired, and the MITRE technique.
+
+25
+00:02:08,370 --> 00:02:14,051
+The SHAP chart explains the prediction: red bars pushed the model toward this threat, green
+
+26
+00:02:14,051 --> 00:02:15,300
+bars pushed it away.
+
+27
+00:02:17,240 --> 00:02:23,430
+Response Playbook opens step-by-step guidance, with every command already filled in with the real IP addresses.
+
+28
+00:02:23,934 --> 00:02:29,650
+The automated mitigation is built on the server from validated values only, so the dashboard
+
+29
+00:02:29,650 --> 00:02:32,384
+can never be used to run arbitrary commands.
+
+30
+00:02:32,954 --> 00:02:36,764
+One click runs it, blocks the source, and dismisses the incident.
+
+31
+00:02:38,384 --> 00:02:42,334
+The timeline shows the last fifteen minutes of activity by threat type.
+
+32
+00:02:42,675 --> 00:02:49,065
+And the MITRE view lists every technique observed, each linked to the ATT&CK knowledge base.
+
+33
+00:02:50,905 --> 00:02:56,255
+The Simulation Lab replays scripted attack scenarios, which is handy for demos and training.
+
+34
+00:02:56,688 --> 00:03:01,778
+Each scenario starts with a briefing that explains what will happen, stage by stage.
+
+35
+00:03:02,468 --> 00:03:09,598
+Then logs and alerts stream in live. Click any log line to see what it means and how to prevent it.
+
+36
+00:03:11,298 --> 00:03:14,808
+The machine learning pipeline lives in the ml training folder.
+
+37
+00:03:15,272 --> 00:03:22,247
+Train on the public CICIDS-2017 dataset or the included synthetic generator, then export the
+
+38
+00:03:22,247 --> 00:03:24,522
+model straight into the agent.
+
+39
+00:03:24,832 --> 00:03:29,834
+The bundled model is trained on synthetic data, so its labels on live lab traffic are
+
+40
+00:03:29,834 --> 00:03:34,482
+approximate. Training on real traffic is the next step for production accuracy.
+
+41
+00:03:36,202 --> 00:03:42,182
+To try it yourself, clone github.com/BHUVANBN/intelliSOC and run docker compose up.
+
+42
+00:03:42,182 --> 00:03:49,332
+The dashboard opens on localhost:3001, and the API docs on localhost:8001/docs.
+
+43
+00:03:49,622 --> 00:03:56,072
+That's intelli-SOC: capture, detect, explain and respond, in one stack.
