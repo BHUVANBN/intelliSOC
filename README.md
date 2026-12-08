@@ -8,8 +8,6 @@ intelli-SOC is a Security Operations Center (SOC) prototype that combines machin
 
 https://github.com/user-attachments/assets/518095c3-7e7e-479a-a11b-bf8ca16d8d0c
 
-A narrated, captioned walkthrough (about 4 minutes) of the architecture, a live attack run, the dashboard, response playbooks with automated mitigation, the simulation lab and the ML pipeline. Every dashboard shot is a recording of the running stack. The video is also available in the repository: [MP4](docs/demo/intelliSOC-demo.mp4) · captions [VTT](docs/demo/intelliSOC-demo.vtt) / [SRT](docs/demo/intelliSOC-demo.srt).
-
 ---
 
 ## Key Features
@@ -197,5 +195,4 @@ The dashboard follows the Ubuntu desktop look (Yaru Sage Dark, libadwaita-style 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
 ---
-*Developed by Team intelli-SOC.*
 
