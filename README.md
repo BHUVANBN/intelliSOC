@@ -1,5 +1,4 @@
 # intelli-SOC — AI-Driven Threat Detection & Simulation Engine
-> **Hack Malenadu '26 | Cybersecurity Track | Problem Statement 3**
 
 intelli-SOC is a Security Operations Center (SOC) prototype that combines machine learning, real-time network analysis and endpoint telemetry to detect and respond to cyber threats in an isolated Docker lab. Every alert comes with an explanation of why it was raised and a response playbook, bridging the gap between black-box detection and actionable response.
 
@@ -198,5 +197,5 @@ The dashboard follows the Ubuntu desktop look (Yaru Sage Dark, libadwaita-style 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
 ---
-*Developed for Hack Malenadu '26 by Team intelli-SOC.*
+*Developed by Team intelli-SOC.*
 
