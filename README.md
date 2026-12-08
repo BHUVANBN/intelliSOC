@@ -1,32 +1,32 @@
-# 🛡️ intelli-SOC — AI-Driven Threat Detection & Simulation Engine
+# intelli-SOC — AI-Driven Threat Detection & Simulation Engine
 > **Hack Malenadu '26 | Cybersecurity Track | Problem Statement 3**
-> **Status: 12+ Bugs Fixed | Target Accuracy: 95%+ | Production-Grade Backend**
 
-intelli-SOC is a next-generation Security Operations Center (SOC) platform that leverages Machine Learning, real-time network analysis, and endpoint telemetry to detect and respond to advanced cyber threats. Built for high throughput and explainable AI, it bridges the gap between black-box detection and actionable response.
-
----
-
-## 🎬 Demo
-
-[![intelli-SOC demo video — click to play](docs/demo/intelliSOC-demo-poster.jpg)](docs/demo/intelliSOC-demo.mp4)
-
-**[▶ Watch the 4-minute demo](docs/demo/intelliSOC-demo.mp4)**, a narrated, captioned walkthrough of the architecture, a live attack run, the dashboard, playbooks with automated mitigation, the simulation lab and the ML pipeline. Every dashboard shot is a real recording of the running stack. Captions: [`.vtt`](docs/demo/intelliSOC-demo.vtt) · [`.srt`](docs/demo/intelliSOC-demo.srt).
+intelli-SOC is a Security Operations Center (SOC) prototype that combines machine learning, real-time network analysis and endpoint telemetry to detect and respond to cyber threats in an isolated Docker lab. Every alert comes with an explanation of why it was raised and a response playbook, bridging the gap between black-box detection and actionable response.
 
 ---
 
-## 🌟 Key Features
+## Demo
 
-- **🧠 Explainable AI (XAI)**: Uses **XGBoost 2.0** with **SHAP** values to provide human-readable explanations for every alert. No more "the model said so"—know *why* it flagged a flow with feature-level insights.
-- **🔄 Cross-Layer Correlation**: Merges **Network (Scapy)** and **Endpoint (auditd/psutil)** signals to detect sophisticated lateral movement and data exfiltration.
-- **⚡ High Throughput**: Powered by **Redis Streams** and **FastAPI**, capable of processing 100k+ events per second with sub-500ms inference latency.
-- **🎯 MITRE ATT&CK Mapping**: Every detection is automatically mapped to MITRE techniques (T1110.001, T1071.001, etc.) and visualized in a dedicated MITRE panel.
-- **📜 Automated Playbooks**: Context-aware response playbooks that pre-fill commands with real IPs, PIDs, and timestamps for rapid incident response.
-- **🛡️ False Positive Suppression**: Rule-based correlator with confidence thresholds and whitelisting to reduce alert fatigue. Optimized for 95%+ accuracy across all threat classes.
-- **🔍 Threat Hunt Mode**: Uses **DBSCAN clustering** for anomaly detection, surfacing zero-day threats that haven't been seen by the model.
+https://github.com/user-attachments/assets/518095c3-7e7e-479a-a11b-bf8ca16d8d0c
+
+A narrated, captioned walkthrough (about 4 minutes) of the architecture, a live attack run, the dashboard, response playbooks with automated mitigation, the simulation lab and the ML pipeline. Every dashboard shot is a recording of the running stack. The video is also available in the repository: [MP4](docs/demo/intelliSOC-demo.mp4) · captions [VTT](docs/demo/intelliSOC-demo.vtt) / [SRT](docs/demo/intelliSOC-demo.srt).
 
 ---
 
-## 🏗️ Architecture
+## Key Features
+
+- **Explainable AI (XAI)**: Uses **XGBoost** with **SHAP** values to provide human-readable explanations for every alert. No more "the model said so"—know *why* it flagged a flow with feature-level insights.
+- **Cross-Layer Correlation**: Merges **Network (Scapy)** and **Endpoint (auditd/psutil)** signals to detect sophisticated lateral movement and data exfiltration.
+- **Streaming Pipeline**: **Redis Streams** and **FastAPI** with WebSocket push; events are classified in 500 ms batches and incidents reach the dashboard in real time.
+- **MITRE ATT&CK Mapping**: Every detection is automatically mapped to MITRE techniques (T1110.001, T1071.001, etc.) and visualized in a dedicated MITRE panel.
+- **Automated Playbooks**: Context-aware response playbooks that pre-fill commands with real IPs, PIDs, and timestamps for rapid incident response.
+- **False Positive Suppression**: Rule-based correlator with confidence thresholds, deduplication and whitelisting to reduce alert fatigue.
+
+> **Note:** the bundled network model is trained on synthetic data and scores near-perfectly on its synthetic test split, but its labels on live lab traffic are approximate. Training on CICIDS 2017 or captured lab traffic is recommended for realistic accuracy.
+
+---
+
+## Architecture
 
 intelli-SOC operates on a distributed containerized architecture designed for scalability and isolation.
 
@@ -56,14 +56,14 @@ intelli-SOC operates on a distributed containerized architecture designed for sc
 ### Data Pipeline
 1. **Capture**: Scapy sniffs network packets; auditd monitors system calls.
 2. **Normalize**: Raw data is converted into structured features (flow metrics, process metadata).
-3. **Inference**: XGBoost model predicts threat category in 500ms windows with SHAP explanations.
+3. **Inference**: The XGBoost model classifies events in 500 ms batches, with SHAP explanations.
 4. **Correlate**: Logic layer validates model output against heuristic rules and endpoint state.
 5. **Stream**: Alerts are pushed to Redis Streams and broadcasted via WebSockets.
 6. **Visualize**: React Dashboard renders real-time incidents and MITRE maps.
 
 ---
 
-## 🛠️ Tech Stack
+## Tech Stack
 
 | Layer | Technology |
 |:---|:---|
@@ -76,7 +76,7 @@ intelli-SOC operates on a distributed containerized architecture designed for sc
 
 ---
 
-## 🚀 Quick Start
+## Quick Start
 
 ### 1. Prerequisites
 - Docker & Docker Compose
@@ -129,7 +129,7 @@ docker compose up -d
 
 ---
 
-## 🧪 Simulated Attack Vectors
+## Simulated Attack Vectors
 
 Launch orchestrated attacks via the interactive CLI to test detection:
 ```bash
@@ -146,7 +146,7 @@ docker exec -it intelli_attacker python3 /app/scripts/attack_cli.py
 
 ---
 
-## 📊 Dashboard Overview
+## Dashboard Overview
 
 The dashboard follows the Ubuntu desktop look (Yaru Sage Dark, libadwaita-style layout) and uses Yaru symbolic icons (CC BY-SA 4.0, see `dashboard/public/icons/ATTRIBUTION.md`). It provides a unified view of the security posture:
 - **Incident Feed**: Real-time cards with SHAP explainability and quick-action playbooks.
@@ -157,7 +157,7 @@ The dashboard follows the Ubuntu desktop look (Yaru Sage Dark, libadwaita-style 
 
 ---
 
-## 📡 API Endpoints
+## API Endpoints
 
 | Method | Endpoint | Description |
 |:---|:---|:---|
@@ -176,7 +176,7 @@ The dashboard follows the Ubuntu desktop look (Yaru Sage Dark, libadwaita-style 
 
 ---
 
-## 📂 Project Structure
+## Project Structure
 
 ```text
 .
@@ -194,7 +194,7 @@ The dashboard follows the Ubuntu desktop look (Yaru Sage Dark, libadwaita-style 
 
 ---
 
-## 📜 License
+## License
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
 ---
