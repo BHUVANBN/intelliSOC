@@ -1,37 +1,37 @@
 import React from 'react';
- 
-const SEV_MAP = {
-  CRITICAL: { cls:'badge-critical', dot:'var(--red)',    icon:'●' },
-  HIGH:     { cls:'badge-high',     dot:'var(--orange)', icon:'●' },
-  MEDIUM:   { cls:'badge-medium',   dot:'var(--yellow)', icon:'●' },
-  LOW:      { cls:'badge-low',      dot:'var(--blue)',   icon:'●' },
-  BENIGN:   { cls:'badge-benign',   dot:'var(--green)',  icon:'●' },
-};
- 
-const THREAT_ICONS = {
-  BRUTE_FORCE:      '🔨',
-  LATERAL_MOVEMENT: '🔀',
-  EXFILTRATION:     '📤',
-  C2_BEACON:        '📡',
-  BENIGN:           '✓',
-};
- 
+import Icon from './Icon';
+import { SEVERITY, plain, threatMeta } from '../theme';
+
+/** Coloured pill showing an incident severity. */
 export function SeverityBadge({ severity }) {
-  const s = SEV_MAP[severity] || SEV_MAP.LOW;
+  const key = plain(severity);
+  const s = SEVERITY[key] || SEVERITY.LOW;
   return (
-    <span className={`badge ${s.cls}`}>
-      <span style={{color:s.dot,fontSize:'0.55rem'}}>●</span>
-      {severity}
+    <span
+      className="badge-sev"
+      style={{ color: s.color, background: `color-mix(in srgb, ${s.color} 16%, transparent)` }}
+    >
+      <span className="dot" style={{ width: 6, height: 6, background: s.color }} />
+      {s.label}
     </span>
   );
 }
- 
-export function ThreatIcon({ threatClass, size=18 }) {
+
+/** Rounded square with the threat-class symbolic icon. */
+export function ThreatIcon({ threatClass, size = 32 }) {
+  const m = threatMeta(plain(threatClass));
   return (
-    <span style={{fontSize:size, lineHeight:1}} role="img">
-      {THREAT_ICONS[threatClass] || '⚠️'}
+    <span
+      className="row-icon"
+      style={{
+        width: size, height: size,
+        color: m.color,
+        background: `color-mix(in srgb, ${m.color} 15%, transparent)`,
+      }}
+    >
+      <Icon name={m.icon} size={Math.round(size / 2)} />
     </span>
   );
 }
- 
+
 export default SeverityBadge;

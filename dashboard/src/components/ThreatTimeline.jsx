@@ -1,79 +1,71 @@
 import React, { useMemo } from 'react';
-import {
-  AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
-  ResponsiveContainer, Legend
-} from 'recharts';
+import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { format, subMinutes, startOfMinute } from 'date-fns';
- 
-const THREAT_COLORS = {
-  BRUTE_FORCE:      '#FF453A',
-  LATERAL_MOVEMENT: '#FF9F0A',
-  EXFILTRATION:     '#FFD60A',
-  C2_BEACON:        '#64D2FF',
-  BENIGN:           '#30D158',
-};
- 
+import { THREAT, plain } from '../theme';
+
+const CLASSES = ['BRUTE_FORCE', 'LATERAL_MOVEMENT', 'EXFILTRATION', 'C2_BEACON'];
+
+function ChartTooltip({ active, payload, label }) {
+  if (!active || !payload?.length) return null;
+  const rows = payload.filter(p => p.value > 0);
+  return (
+    <div style={{ background: '#474747', borderRadius: 8, padding: '8px 12px', fontSize: 12.5, boxShadow: '0 4px 16px rgba(0,0,0,0.4)' }}>
+      <div style={{ fontWeight: 700, marginBottom: rows.length ? 4 : 0 }}>{label}</div>
+      {rows.length === 0 && <div className="dim">No incidents</div>}
+      {rows.map(p => (
+        <div key={p.dataKey} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span className="dot" style={{ background: p.color }} />
+          <span className="dim">{THREAT[p.dataKey].label}</span>
+          <span style={{ marginLeft: 'auto', paddingLeft: 12, fontWeight: 700 }}>{p.value}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function ThreatTimeline({ incidents }) {
   const data = useMemo(() => {
     const now = new Date();
     const buckets = {};
     for (let i = 14; i >= 0; i--) {
-      const t = startOfMinute(subMinutes(now, i));
-      const key = format(t, 'HH:mm');
-      buckets[key] = { time: key, BRUTE_FORCE:0, LATERAL_MOVEMENT:0, EXFILTRATION:0, C2_BEACON:0 };
+      const key = format(startOfMinute(subMinutes(now, i)), 'HH:mm');
+      buckets[key] = { time: key, ...Object.fromEntries(CLASSES.map(c => [c, 0])) };
     }
     incidents.forEach(inc => {
       try {
         const k = format(startOfMinute(new Date(inc.timestamp)), 'HH:mm');
-        if (buckets[k] && inc.threat_class !== 'BENIGN') {
-          buckets[k][inc.threat_class] = (buckets[k][inc.threat_class]||0)+1;
-        }
-      } catch {}
+        const cls = plain(inc.threat_class);
+        if (buckets[k] && cls in buckets[k]) buckets[k][cls] += 1;
+      } catch { /* bad timestamp */ }
     });
-    return Object.values(buckets).sort((a,b) => a.time.localeCompare(b.time));
+    return Object.values(buckets);
   }, [incidents]);
- 
-  const CustomTooltip = ({ active, payload, label }) => {
-    if (!active||!payload?.length) return null;
-    return (
-      <div style={{
-        background:'var(--bg-elevated)',border:'1px solid var(--border)',
-        borderRadius:'var(--r-sm)',padding:'10px 14px',fontSize:'0.78rem',
-      }}>
-        <div style={{fontWeight:700,marginBottom:6,color:'var(--text-primary)'}}>{label}</div>
-        {payload.filter(p=>p.value>0).map(p=>(
-          <div key={p.name} style={{display:'flex',gap:8,alignItems:'center',color:p.color}}>
-            <span>●</span>
-            <span style={{color:'var(--text-secondary)'}}>{p.name.replace(/_/g,' ')}</span>
-            <span style={{marginLeft:'auto',fontWeight:700}}>{p.value}</span>
-          </div>
+
+  const totals = CLASSES.map(c => [c, data.reduce((n, b) => n + b[c], 0)]);
+
+  return (
+    <div className="boxed-list" style={{ padding: '18px 14px 10px 0' }}>
+      <ResponsiveContainer width="100%" height={300}>
+        <AreaChart data={data} margin={{ top: 6, right: 8, left: -8, bottom: 0 }}>
+          <CartesianGrid vertical={false} stroke="rgba(255,255,255,0.07)" />
+          <XAxis dataKey="time" tick={{ fill: 'rgba(255,255,255,0.45)', fontSize: 11 }} tickLine={false} axisLine={false} />
+          <YAxis allowDecimals={false} tick={{ fill: 'rgba(255,255,255,0.45)', fontSize: 11 }} tickLine={false} axisLine={false} width={40} />
+          <Tooltip content={<ChartTooltip />} cursor={{ stroke: 'rgba(255,255,255,0.2)' }} />
+          {CLASSES.map(c => (
+            <Area key={c} type="monotone" dataKey={c} stroke={THREAT[c].color} strokeWidth={2}
+                  fill={THREAT[c].color} fillOpacity={0.12} dot={false} activeDot={{ r: 3 }} isAnimationActive={false} />
+          ))}
+        </AreaChart>
+      </ResponsiveContainer>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 20px', padding: '10px 20px 4px', fontSize: 12.5 }}>
+        {totals.map(([c, n]) => (
+          <span key={c} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span className="dot" style={{ background: THREAT[c].color }} />
+            <span className="dim">{THREAT[c].label}</span>
+            <span className="numeric" style={{ fontWeight: 700 }}>{n}</span>
+          </span>
         ))}
       </div>
-    );
-  };
- 
-  return (
-    <ResponsiveContainer width="100%" height={280}>
-      <AreaChart data={data} margin={{top:8,right:8,left:-20,bottom:0}}>
-        <defs>
-          {Object.entries(THREAT_COLORS).filter(([k])=>k!=='BENIGN').map(([k,c])=>(
-            <linearGradient key={k} id={`g-${k}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%"  stopColor={c} stopOpacity={0.25}/>
-              <stop offset="95%" stopColor={c} stopOpacity={0}/>
-            </linearGradient>
-          ))}
-        </defs>
-        <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
-        <XAxis dataKey="time" tick={{fill:'var(--text-tertiary)',fontSize:11}} tickLine={false} axisLine={false}/>
-        <YAxis allowDecimals={false} tick={{fill:'var(--text-tertiary)',fontSize:11}} tickLine={false} axisLine={false}/>
-        <Tooltip content={<CustomTooltip/>}/>
-        <Legend wrapperStyle={{fontSize:'0.74rem',paddingTop:12}}
-                formatter={v=><span style={{color:'var(--text-secondary)'}}>{v.replace(/_/g,' ')}</span>}/>
-        {Object.entries(THREAT_COLORS).filter(([k])=>k!=='BENIGN').map(([k,c])=>(
-          <Area key={k} type="monotone" dataKey={k} stroke={c} strokeWidth={1.5}
-                fill={`url(#g-${k})`} dot={false} activeDot={{r:4,stroke:c,strokeWidth:2}}/>
-        ))}
-      </AreaChart>
-    </ResponsiveContainer>
+    </div>
   );
 }

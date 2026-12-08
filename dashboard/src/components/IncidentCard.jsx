@@ -1,186 +1,120 @@
 import React, { useState } from 'react';
-import SeverityBadge, { ThreatIcon } from './SeverityBadge';
-import PlaybookDrawer from './PlaybookDrawer';
 import { formatDistanceToNow } from 'date-fns';
+import Icon from './Icon';
+import { SeverityBadge, ThreatIcon } from './SeverityBadge';
+import PlaybookDrawer from './PlaybookDrawer';
+import { plain, threatMeta, mitreUrl } from '../theme';
 
-const SEV_BORDER = {
-  CRITICAL: 'rgba(239,68,68,0.4)',
-  HIGH: 'rgba(249,115,22,0.3)',
-  MEDIUM: 'rgba(234,179,8,0.25)',
-  LOW: 'rgba(59,130,246,0.25)',
-  BENIGN: 'rgba(16,185,129,0.2)',
-};
-
+/** One incident — an expandable row inside the feed's boxed list. */
 export default function IncidentCard({ incident, fetchPlaybook, removeIncident }) {
   const [expanded, setExpanded] = useState(false);
   const [playbook, setPlaybook] = useState(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const [loadingPb, setLoadingPb] = useState(false);
+  const [pbError, setPbError] = useState(false);
+
+  const cls = plain(incident.threat_class);
+  const sev = plain(incident.severity);
+  const meta = threatMeta(cls);
 
   const age = (() => {
     try { return formatDistanceToNow(new Date(incident.timestamp), { addSuffix: true }); }
     catch { return ''; }
   })();
 
-  const handlePlaybook = async (e) => {
+  const openPlaybook = async (e) => {
     e.stopPropagation();
     setLoadingPb(true);
+    setPbError(false);
     const pb = await fetchPlaybook(incident.incident_id);
-    setPlaybook(pb);
     setLoadingPb(false);
-    setDrawerOpen(true);
+    if (pb) setPlaybook(pb); else setPbError(true);
   };
 
-  const confPct = Math.round((incident.confidence || 0) * 100);
+  const route = `${incident.src_ip || '—'} → ${incident.dst_ip || '—'}${incident.dst_port ? `:${incident.dst_port}` : ''}`;
+  const shap = Object.entries(incident.shap_features || {}).slice(0, 5);
+  const maxShap = Math.max(...shap.map(([, v]) => Math.abs(v)), 0.0001);
 
   return (
     <>
       <div
-        className="anim-slide-up"
-        style={{
-          background: 'var(--bg-surface)',
-          border: incident.severity === 'BENIGN' ? '2px solid #22c55e' : `1px solid ${SEV_BORDER[incident.severity] || 'var(--border)'}`,
-          borderRadius: 'var(--r-md)',
-          marginBottom: 12,
-          cursor: 'pointer',
-          transition: 'all 0.3s var(--ease)',
-          boxShadow: incident.severity === 'CRITICAL'
-            ? '0 8px 32px rgba(239,68,68,0.1)'
-            : '0 4px 20px rgba(0,0,0,0.2)',
-        }}
-        onClick={() => setExpanded(e => !e)}
+        className="row activatable"
+        onClick={() => setExpanded(x => !x)}
+        role="button"
+        tabIndex={0}
+        aria-expanded={expanded}
+        onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setExpanded(x => !x))}
       >
-        {/* ── Header ── */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px' }}>
-          <ThreatIcon threatClass={incident.threat_class} size={22} />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontWeight: 600, fontSize: '0.92rem' }}>
-                {incident.threat_class.replace(/_/g, ' ')}
-              </span>
-              <SeverityBadge severity={incident.severity} />
-              {incident.suppressed && (
-                <span className="badge badge-fp">FP · suppressed</span>
-              )}
-              {incident.mitre_id && (
-                <span className="mono text-xs" style={{ color: 'var(--text-accent)' }}>
-                  {incident.mitre_id}
-                </span>
-              )}
-            </div>
-            <div style={{ color: 'var(--text-secondary)', fontSize: '0.78rem', marginTop: 2 }}>
-              <span className="mono">{incident.src_ip || '—'}</span>
-              <span style={{ margin: '0 6px' }}>→</span>
-              <span className="mono">{incident.dst_ip || '—'}:{incident.dst_port || '?'}</span>
-              <span style={{ margin: '0 8px', opacity: 0.4 }}>·</span>
-              <span>{age}</span>
-            </div>
-          </div>
-
-          {/* Confidence meter */}
-          <div style={{ textAlign: 'right', flexShrink: 0 }}>
-            <div style={{ 
-              fontSize: '1.1rem', 
-              fontWeight: 700, 
-              color: incident.severity === 'BENIGN' ? '#166534' : confColor(incident.confidence) 
-            }}>
-              {confPct}%
-            </div>
-            <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>CONF</div>
-          </div>
+        <ThreatIcon threatClass={cls} />
+        <div className="row-text">
+          <div className="row-title">{meta.label}</div>
+          <div className="row-subtitle mono">{route}</div>
         </div>
+        <div className="row-suffix">
+          {incident.suppression_count > 0 && (
+            <span className="tag" title="Duplicate detections merged into this incident">
+              ×{incident.suppression_count + 1}
+            </span>
+          )}
+          <span className="caption numeric" title="Model confidence" style={{ width: 34, textAlign: 'right' }}>
+            {Math.round((incident.confidence || 0) * 100)}%
+          </span>
+          <SeverityBadge severity={sev} />
+          <span className="caption" style={{ minWidth: 92, textAlign: 'right' }}>{age}</span>
+          <Icon name="next" size={14} className={`chevron ${expanded ? 'open' : ''}`} />
+        </div>
+      </div>
 
-        {/* ── Expanded detail ── */}
-        {expanded && (
-          <div style={{
-            borderTop: '1px solid var(--border-subtle)',
-            padding: '14px 16px',
-            fontSize: '0.82rem',
-            animation: 'fadeInUp 0.2s ease-out',
-          }}>
-            {incident.explanation && (
-              <p style={{ color: 'var(--text-secondary)', marginBottom: 12, lineHeight: 1.7 }}>
-                {incident.explanation}
-              </p>
-            )}
+      {expanded && (
+        <div className="row-expanded fade-in">
+          {incident.explanation && <p style={{ marginTop: 10, lineHeight: 1.6 }}>{incident.explanation}</p>}
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 10, marginBottom: 14 }}>
-              {[
-                ['Rule', incident.rule_name?.replace(/_/g, ' ')],
-                ['Layer', incident.layer],
-                ['Process', incident.process_name],
-                ['User', incident.user],
-                ['Protocol', incident.protocol],
-              ].filter(([, v]) => v).map(([label, value]) => (
-                <div key={label} style={{ background: 'var(--bg-surface)', borderRadius: 8, padding: '8px 12px' }}>
-                  <div style={{ color: 'var(--text-muted)', fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                    {label}
+          <dl className="props">
+            <dt>Confidence</dt><dd className="numeric">{Math.round((incident.confidence || 0) * 100)}%</dd>
+            {incident.mitre_id && (<><dt>MITRE ATT&CK</dt>
+              <dd><a href={mitreUrl(incident.mitre_id)} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}>{incident.mitre_id}</a></dd></>)}
+            <dt>Rule</dt><dd>{incident.rule_name?.replace(/_/g, ' ') || '—'}</dd>
+            <dt>Layer</dt><dd style={{ textTransform: 'capitalize' }}>{incident.layer || '—'}</dd>
+            {incident.protocol && (<><dt>Protocol</dt><dd>{incident.protocol}</dd></>)}
+            {incident.process_name && (<><dt>Process</dt><dd className="mono">{incident.process_name}{incident.pid ? ` (${incident.pid})` : ''}</dd></>)}
+            {incident.user && (<><dt>User</dt><dd>{incident.user}</dd></>)}
+            <dt>Time</dt><dd>{new Date(incident.timestamp).toLocaleString()}</dd>
+          </dl>
+
+          {shap.length > 0 && (
+            <div style={{ marginBottom: 16 }}>
+              <div className="caption" style={{ marginBottom: 8 }}>Why the model flagged this (SHAP)</div>
+              {shap.map(([feat, val]) => (
+                <div key={feat} style={{ display: 'grid', gridTemplateColumns: '150px 1fr 60px', gap: 10, alignItems: 'center', fontSize: 12.5, marginBottom: 5 }}>
+                  <span className="dim" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{feat.replace(/_/g, ' ')}</span>
+                  <div className="progress" style={{ height: 5 }}>
+                    <div style={{ width: `${(Math.abs(val) / maxShap) * 100}%`, background: val > 0 ? 'var(--red)' : 'var(--green)' }} />
                   </div>
-                  <div className="mono" style={{ color: 'var(--text-primary)', marginTop: 2 }}>{value}</div>
+                  <span className="mono numeric dim" style={{ textAlign: 'right' }}>{val > 0 ? '+' : ''}{val.toFixed(2)}</span>
                 </div>
               ))}
             </div>
+          )}
 
-            {incident.shap_features && Object.keys(incident.shap_features).length > 0 && (
-              <div style={{ marginBottom: 14 }}>
-                <div style={{ color: 'var(--text-muted)', fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 }}>
-                  Key SHAP Features
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {Object.entries(incident.shap_features).slice(0, 5).map(([feat, val]) => (
-                    <span key={feat} className="mono" style={{
-                      background: 'var(--bg-hover)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: 6,
-                      padding: '3px 8px',
-                      fontSize: '0.72rem',
-                      color: val > 0 ? '#f87171' : (incident.severity === 'BENIGN' ? '#166534' : '#34d399'),
-                    }}>
-                      {feat}: {val > 0 ? '+' : ''}{val.toFixed(3)}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div style={{ display: 'flex', gap: 8 }}>
-              {incident.severity !== 'BENIGN' && (
-                <button
-                  className="btn btn-primary"
-                  onClick={handlePlaybook}
-                  disabled={loadingPb}
-                  id={`playbook-btn-${incident.incident_id}`}
-                >
-                  {loadingPb ? '⏳ Loading...' : '📋 Open Playbook'}
-                </button>
-              )}
-              <button
-                className="btn btn-ghost"
-                onClick={(e) => { e.stopPropagation(); }}
-              >
-                🔗 {incident.mitre_id}
+          {sev !== 'BENIGN' && (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <button className="btn suggested" onClick={openPlaybook} disabled={loadingPb}>
+                <Icon name="run" size={14} />
+                {loadingPb ? 'Loading…' : 'Response Playbook'}
               </button>
+              {pbError && <span className="caption" style={{ color: 'var(--red)' }}>Couldn't load the playbook.</span>}
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
-      {drawerOpen && playbook && (
+      {playbook && (
         <PlaybookDrawer
           playbook={playbook}
           incident={incident}
           removeIncident={removeIncident}
-          onClose={() => setDrawerOpen(false)}
+          onClose={() => setPlaybook(null)}
         />
       )}
     </>
   );
-}
-
-function confColor(c) {
-  if (!c) return 'var(--text-muted)';
-  if (c >= 0.90) return '#ef4444';
-  if (c >= 0.75) return '#f97316';
-  if (c >= 0.55) return '#eab308';
-  return '#3b82f6';
 }

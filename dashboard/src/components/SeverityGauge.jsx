@@ -1,48 +1,32 @@
 import React from 'react';
-import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
- 
-const COLORS = {
-  CRITICAL:'#FF453A', HIGH:'#FF9F0A', MEDIUM:'#FFD60A', LOW:'#0A84FF', BENIGN:'#30D158'
-};
- 
+import { SEVERITY, SEVERITY_ORDER, plain } from '../theme';
+
+/** Simple horizontal breakdown of incidents by severity. */
 export default function SeverityGauge({ incidents }) {
-  const counts = { CRITICAL:0, HIGH:0, MEDIUM:0, LOW:0, BENIGN:0 };
-  incidents.forEach(i => { 
-    const sev = String(i.severity).split('.').pop();
-    if (counts[sev]!==undefined) counts[sev]++; 
+  const counts = Object.fromEntries(SEVERITY_ORDER.map(s => [s, 0]));
+  incidents.forEach(i => {
+    const s = plain(i.severity);
+    if (s in counts) counts[s] += 1;
   });
-  const data = Object.entries(counts).filter(([,v])=>v>0).map(([name,value])=>({name,value}));
- 
-  if (!data.length) {
-    return (
-      <div style={{height:120,display:'flex',alignItems:'center',
-                   justifyContent:'center',color:'var(--text-tertiary)',fontSize:'0.80rem'}}>
-        No incidents yet
-      </div>
-    );
-  }
- 
-  const CustomTooltip = ({active,payload}) =>
-    active&&payload?.length ? (
-      <div style={{background:'var(--bg-elevated)',border:'1px solid var(--border)',
-                   borderRadius:'var(--r-xs)',padding:'8px 12px',fontSize:'0.78rem'}}>
-        <span style={{color:COLORS[payload[0].name],fontWeight:700}}>{payload[0].name}</span>
-        <span style={{color:'var(--text-secondary)',marginLeft:8}}>{payload[0].value}</span>
-      </div>
-    ) : null;
- 
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+
   return (
-    <ResponsiveContainer width="100%" height={130}>
-      <PieChart>
-        <Pie data={data} cx="50%" cy="50%" innerRadius={36} outerRadius={56}
-             paddingAngle={3} dataKey="value" stroke="none">
-          {data.map(e=>(
-            <Cell key={e.name} fill={COLORS[e.name]}
-                  style={{filter:`drop-shadow(0 0 6px ${COLORS[e.name]}55)`}}/>
-          ))}
-        </Pie>
-        <Tooltip content={<CustomTooltip/>}/>
-      </PieChart>
-    </ResponsiveContainer>
+    <div className="boxed-list">
+      <div style={{ display: 'flex', height: 8, margin: '16px 16px 4px', borderRadius: 8, overflow: 'hidden', background: 'rgba(255,255,255,0.08)' }}>
+        {total > 0 && SEVERITY_ORDER.map(s => counts[s] > 0 && (
+          <div key={s} title={`${SEVERITY[s].label}: ${counts[s]}`}
+               style={{ width: `${(counts[s] / total) * 100}%`, background: SEVERITY[s].color }} />
+        ))}
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', padding: '8px 16px 14px', gap: '6px 28px' }}>
+        {SEVERITY_ORDER.map(s => (
+          <div key={s} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+            <span className="dot" style={{ background: SEVERITY[s].color }} />
+            <span className="dim">{SEVERITY[s].label}</span>
+            <span className="numeric" style={{ fontWeight: 700 }}>{counts[s]}</span>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

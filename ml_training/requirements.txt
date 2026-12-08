@@ -1,10 +1,11 @@
 # intelli-SOC ML Training Pipeline — Dependencies
-xgboost==2.0.3
-scikit-learn==1.4.2
-imbalanced-learn==0.12.0
-shap==0.44.1
-pandas==2.2.2
-numpy==1.26.4
+# Keep xgboost / scikit-learn in sync with user/requirements.txt so pickles load in the agent
+xgboost==3.2.0
+scikit-learn==1.8.0
+imbalanced-learn>=0.14
+shap==0.50.0
+pandas==2.2.3
+numpy==2.2.6
 joblib==1.4.0
 matplotlib==3.8.4
 seaborn==0.13.2

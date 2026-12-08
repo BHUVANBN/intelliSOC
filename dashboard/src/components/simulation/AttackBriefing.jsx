@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react'
-import './sim_styles.css'
+import Icon from '../Icon'
+import { SIM_ICON } from '../../theme'
 
 const ATTACK_BRIEFINGS = {
   brute_force: {
@@ -21,7 +21,7 @@ const ATTACK_BRIEFINGS = {
       { phase: 'EXPLOIT', duration: '50–55s', desc: 'Successful root access via credential stuffing', color: '#FF3B30' },
       { phase: 'ACCESS',  duration: '55s+',   desc: 'Interactive tty shell initialization', color: '#AF52DE' },
     ],
-    checks: ['SSH Monitor: ARMED', 'Fail2Ban: OVERRRIDDEN', 'Honeypot: STANDBY']
+    checks: ['SSH Monitor: ARMED', 'Fail2Ban: OVERRIDDEN', 'Honeypot: STANDBY']
   },
   c2_beacon: {
     title: 'C2 Beaconing',
@@ -108,112 +108,62 @@ const ATTACK_BRIEFINGS = {
   }
 }
 
-function TypewriterText({ text, speed = 15, onDone }) {
-  const [displayed, setDisplayed] = useState('')
-  useEffect(() => {
-    let i = 0
-    const interval = setInterval(() => {
-      if (i < text.length) {
-        setDisplayed(text.slice(0, i + 1))
-        i++
-      } else {
-        clearInterval(interval)
-        onDone?.()
-      }
-    }, speed)
-    return () => clearInterval(interval)
-  }, [text])
-  return <span>{displayed}<span className="briefing-cursor">_</span></span>
-}
-
+/** Pre-flight briefing shown before a simulation starts. */
 function AttackBriefing({ attackType, profile, onStart }) {
-  const [currentLine, setCurrentLine] = useState(0)
-  const [allDone, setAllDone] = useState(false)
-  const briefing = ATTACK_BRIEFINGS[attackType] || ATTACK_BRIEFINGS['brute_force']
-
-  const handleLineDone = () => {
-    if (currentLine < briefing.story.length - 1) {
-      setTimeout(() => setCurrentLine(c => c + 1), 250)
-    } else {
-      setAllDone(true)
-    }
-  }
+  const briefing = ATTACK_BRIEFINGS[attackType] || ATTACK_BRIEFINGS.brute_force
 
   return (
-    <div className="briefing-overlay">
-      <div className="scanline" />
-      <div className="briefing-container anim-slide-up">
-        
-        {/* Top Header */}
-        <div className="briefing-header">
-           <div className="briefing-icon">{briefing.icon}</div>
-           <div style={{ flex: 1 }}>
-              <h1 className="briefing-title" style={{ color: '#fff' }}>{briefing.title}</h1>
-              <p className="briefing-tagline" style={{ display: 'flex', alignItems: 'center', gap: 12, color: 'var(--blue)' }}>
-                 <span>{briefing.tagline}</span>
-                 <span style={{ fontSize: '0.7rem', background: 'rgba(10,132,255,0.15)', padding: '2px 8px', borderRadius: '4px', border: '1px solid rgba(10,132,255,0.3)' }}>
-                    {profile?.mitre?.id || 'T1000'}
-                 </span>
-              </p>
-           </div>
+    <div className="clamp fade-in">
+      <div style={{ display: 'flex', gap: 18, alignItems: 'center', marginBottom: 28 }}>
+        <span className="row-icon" style={{ width: 64, height: 64, borderRadius: 16, background: 'rgba(99,119,105,0.3)', color: 'var(--accent-fg)' }}>
+          <Icon name={SIM_ICON[attackType] || 'science'} size={30} />
+        </span>
+        <div style={{ flex: 1 }}>
+          <div className="title-1">{briefing.title}</div>
+          <div className="dim" style={{ marginTop: 2 }}>{briefing.tagline}</div>
         </div>
+        {profile?.mitre?.id && <span className="tag accent mono">{profile.mitre.id}</span>}
+      </div>
 
-        {/* Diagnostic Checks */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginBottom: 40 }}>
-           {briefing.checks.map((chk, i) => (
-              <div key={i} style={{ 
-                 background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', 
-                 padding: '14px', borderRadius: '10px', fontSize: '0.68rem', fontWeight: 800,
-                 color: 'rgba(255,255,255,0.4)', letterSpacing: '0.12em'
-              }}>
-                 <span style={{ color: 'var(--blue)', marginRight: 10 }}>[OK]</span> {chk}
+      <section className="group">
+        <div className="group-header"><div className="heading">What happens</div></div>
+        <div className="boxed-list">
+          {briefing.story.map((line, i) => (
+            <div key={i} className="row" style={{ minHeight: 44 }}>
+              <span className="numeric faint" style={{ width: 18, textAlign: 'right' }}>{i + 1}</span>
+              <div className="row-text" style={{ fontSize: 13.5 }}>{line}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="group">
+        <div className="group-header"><div className="heading">Timeline</div></div>
+        <div className="boxed-list">
+          {briefing.timeline.map((t, i) => (
+            <div key={i} className="row">
+              <span className="dot" style={{ background: t.color }} />
+              <div className="row-text">
+                <div className="row-title">{t.desc}</div>
+                <div className="row-subtitle">{t.phase.charAt(0) + t.phase.slice(1).toLowerCase()}</div>
               </div>
-           ))}
+              <span className="caption mono">{t.duration}</span>
+            </div>
+          ))}
         </div>
+      </section>
 
-        {/* Script Execution (Typewriter) */}
-        <div className="briefing-story">
-           {briefing.story.slice(0, currentLine + 1).map((line, idx) => (
-              <div key={idx} className={`briefing-line ${idx < currentLine ? 'done' : 'active'}`}>
-                 <span style={{ color: 'var(--blue)', marginRight: 12, fontWeight: 900 }}>{'>'}</span>
-                 {idx < currentLine ? line : <TypewriterText text={line} speed={15} onDone={handleLineDone} />}
-              </div>
-           ))}
-        </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 32 }}>
+        {briefing.checks.map((c, i) => <span key={i} className="tag"><Icon name="ok" size={11} />{c}</span>)}
+      </div>
 
-        {/* Timeline */}
-        {allDone && (
-           <div className="briefing-timeline">
-              {briefing.timeline.map((item, i) => (
-                 <div key={i} className="briefing-timeline-step" style={{ borderLeft: `4px solid ${item.color}`, background: 'rgba(255,255,255,0.02)', animation: 'slideUp 0.4s ease-out' }}>
-                    <div className="briefing-timeline-phase" style={{ color: item.color }}>{item.phase}</div>
-                    <div className="briefing-timeline-desc" style={{ color: '#fff' }}>{item.desc}</div>
-                    <div style={{ fontSize: '0.65rem', color: 'rgba(255,255,255,0.3)', marginTop: 6, fontWeight: 700 }}>WINDOW: {item.duration}</div>
-                 </div>
-              ))}
-           </div>
-        )}
-
-        {/* Actions */}
-        <div style={{ marginTop: 24 }}>
-           {allDone ? (
-              <button className="briefing-start-btn" onClick={() => { console.log('Initializing Matrix...'); onStart(); }} style={{ position: 'relative', zIndex: 1001 }}>
-                 INITIALIZE SIMULATION MATRIX ⚡
-              </button>
-           ) : (
-              <button 
-                 onClick={() => { setCurrentLine(briefing.story.length-1); setAllDone(true); }}
-                 style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,0.3)', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 800, letterSpacing: '0.05em' }}
-              >
-                 SKIP DIAGNOSTIC ⏭
-              </button>
-           )}
-        </div>
-
+      <div style={{ display: 'flex', justifyContent: 'center' }}>
+        <button className="btn suggested pill" onClick={onStart}>
+          <Icon name="play" size={14} /> Start Simulation
+        </button>
       </div>
     </div>
   )
 }
 
 export default AttackBriefing
-export { ATTACK_BRIEFINGS }

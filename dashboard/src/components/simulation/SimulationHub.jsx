@@ -1,105 +1,103 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { api } from '../../services/api'
-import './sim_styles.css'
+import Icon from '../Icon'
+import { SIM_ICON } from '../../theme'
+
+const SEV_COLOR = { Critical: 'var(--red)', High: 'var(--orange)', Medium: 'var(--yellow)', Low: 'var(--slate)' }
 
 function SimulationHub({ onStartSimulation }) {
   const [profiles, setProfiles] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(null)
+  const [state, setState] = useState('loading') // loading | ready | error
 
-  useEffect(() => {
-    const init = async () => {
-      try {
-        const data = await api.getSimulationProfiles()
-        setProfiles(data.profiles)
-        setLoading(false)
-      } catch {
-        setError('Failed to load attack profiles')
-        setLoading(false)
-      }
+  const load = useCallback(async () => {
+    setState('loading')
+    try {
+      const data = await api.getSimulationProfiles()
+      setProfiles(data.profiles || [])
+      setState('ready')
+    } catch {
+      setState('error')
     }
-    init()
   }, [])
 
-  if (loading) return (
-    <div style={{ padding: 100, textAlign: 'center' }}>
-       <div className="pulse-dot" style={{ width: 40, height: 40, background: 'var(--blue)', margin: '0 auto 20px' }} />
-       <div className="eyebrow">Initializing Lab Environment...</div>
-    </div>
-  )
-
-  if (error) return <div className="error" style={{ padding: 40, color: 'var(--red)', textAlign: 'center' }}>{error}</div>
+  useEffect(() => { load() }, [load])
 
   return (
-    <div className="sim-hub-container anim-slide-up">
-      
-      {/* ── HEADER ── */}
-      <div className="sim-header">
-        <h2>Simulate Lab</h2>
-        <p>
-          Execute high-fidelity synthetic threat scenarios. Each scenario is mapped to 
-          <span style={{ color: 'var(--blue)', fontWeight: 700 }}> MITRE ATT&CK®</span> techniques.
-        </p>
-      </div>
-
-      <div className="sim-grid">
-        
-        {/* ── MULTI-STAGE DEMO ── */}
-        <div className="demo-row anim-slide-up" style={{ animationDelay: '0.1s' }}>
-          <div className="demo-content">
-            <div className="eyebrow" style={{ color: 'var(--purple)', marginBottom: 8 }}>Featured Campaign</div>
-            <h3>🎬 Full Attack Lifecycle Demo</h3>
-            <p>A high-impact demonstration covering the entire kill chain.</p>
-          </div>
-          <button className="demo-btn" onClick={() => onStartSimulation('demo')}>
-            LAUNCH FULL DEMO 🚀
-          </button>
+    <div className="clamp fade-in">
+      <div style={{ marginBottom: 28 }}>
+        <div className="title-1">Simulation Lab</div>
+        <div className="dim" style={{ marginTop: 4 }}>
+          Replay synthetic attacks through the detection pipeline. Each scenario maps to MITRE ATT&CK techniques.
         </div>
-
-        {/* ── INDIVIDUAL SCENARIOS ── */}
-        {profiles.map((profile, i) => (
-          <div 
-            key={profile.id} 
-            className={`premium-card ${profile.id} anim-slide-up`} 
-            style={{ animationDelay: `${0.2 + (i * 0.1)}s` }}
-          >
-            <div className="card-top">
-              <div className="card-icon-box">{profile.icon || '🛡️'}</div>
-              <div className="card-mitre">{profile.mitre?.id || 'T1000'}</div>
-            </div>
-
-            <h3 className="card-title">{profile.name}</h3>
-            <p className="card-desc">{profile.description}</p>
-
-            <div className="card-metadata">
-              <div className="meta-item">
-                <span className="meta-label">Complexity</span>
-                <span className="meta-val">Advanced</span>
-              </div>
-              <div className="meta-item">
-                <span className="meta-label">Severity</span>
-                <span className="meta-val" style={{ color: profile.severity === 'Critical' ? 'var(--red)' : 'var(--orange)' }}>
-                  {profile.severity}
-                </span>
-              </div>
-            </div>
-
-            <div className="card-signals">
-              <div className="card-signals-title"><span>🔍</span> Detection Signals</div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {profile.indicators?.slice(0, 2).map((ind, idx) => (
-                  <span key={idx} className="signal-tag" style={{ margin: 0 }}>{ind}</span>
-                ))}
-              </div>
-            </div>
-
-            <button className="card-btn" onClick={() => onStartSimulation(profile.id)}>
-               <span>▶</span> START SIMULATION
-            </button>
-          </div>
-        ))}
-
       </div>
+
+      <section className="group">
+        <div className="boxed-list">
+          <div className="row" style={{ minHeight: 72 }}>
+            <span className="row-icon" style={{ width: 40, height: 40, background: 'rgba(99,119,105,0.35)', color: 'var(--accent-fg)' }}>
+              <Icon name="play" size={18} />
+            </span>
+            <div className="row-text">
+              <div className="row-title">Full attack lifecycle</div>
+              <div className="row-subtitle">Brute force, then C2 beaconing, then data exfiltration, back to back.</div>
+            </div>
+            <button className="btn suggested" onClick={() => onStartSimulation('demo')}>Run Demo</button>
+          </div>
+        </div>
+      </section>
+
+      <section className="group">
+        <div className="group-header"><div className="heading">Scenarios</div></div>
+
+        {state === 'loading' && (
+          <div className="boxed-list"><div className="row dim pulse">Loading scenarios…</div></div>
+        )}
+
+        {state === 'error' && (
+          <div className="boxed-list">
+            <div className="row">
+              <Icon name="warning" size={16} style={{ color: 'var(--orange)' }} />
+              <div className="row-text">
+                <div className="row-title">Couldn't reach the detection API</div>
+                <div className="row-subtitle">Check that the user container is running.</div>
+              </div>
+              <button className="btn" onClick={load}>Retry</button>
+            </div>
+          </div>
+        )}
+
+        {state === 'ready' && (
+          <div className="boxed-list">
+            {profiles.map(p => (
+              <div key={p.id} className="row" style={{ alignItems: 'flex-start', paddingTop: 14, paddingBottom: 14 }}>
+                <span className="row-icon" style={{ background: 'rgba(255,255,255,0.07)' }}>
+                  <Icon name={SIM_ICON[p.id] || 'science'} size={16} />
+                </span>
+                <div className="row-text">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span className="row-title">{p.name}</span>
+                    {p.mitre?.id && <span className="tag mono">{p.mitre.id}</span>}
+                    {p.severity && (
+                      <span className="tag" style={{ color: SEV_COLOR[p.severity] || 'var(--fg-dim)' }}>{p.severity}</span>
+                    )}
+                  </div>
+                  <div className="dim" style={{ fontSize: 13, marginTop: 4, lineHeight: 1.5 }}>{p.description}</div>
+                  {p.indicators?.length > 0 && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
+                      {p.indicators.slice(0, 3).map((ind, i) => (
+                        <span key={i} className="tag"><Icon name="search" size={11} />{ind}</span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <button className="btn" onClick={() => onStartSimulation(p.id)} style={{ marginTop: 2 }}>
+                  <Icon name="play" size={12} /> Start
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   )
 }

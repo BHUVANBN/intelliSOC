@@ -79,5 +79,48 @@ class TestIntelliSocLayers(unittest.TestCase):
         # Use startswith to match sub-techniques like T1110.001
         self.assertTrue(MITRE_MAP["BRUTE_FORCE"]["technique_id"].startswith("T1110"))
 
+    def test_benign_high_confidence_not_an_incident(self):
+        """Regression: str(ThreatClass.BENIGN) is 'ThreatClass.BENIGN' on 3.11+, which used to
+        slip past the BENIGN filter and turn every confident benign flow into an incident."""
+        event = UnifiedEvent(layer=EventLayer.NETWORK, src_ip="10.0.0.9", dst_ip="10.0.0.1")
+        event.threat_class = ThreatClass.BENIGN  # assigned like the predictor does (enum, not str)
+        event.confidence = 0.99
+        self.correlator.process(event)
+        self.assertEqual(self.correlator.get_incidents(), [])
+
+    def test_class_specific_rules_match_enum(self):
+        """Regression: EXFILTRATION rule must fire when threat_class is an enum member."""
+        event = UnifiedEvent(layer=EventLayer.NETWORK, src_ip="10.0.0.9", dst_ip="8.8.8.8")
+        event.threat_class = ThreatClass.EXFILTRATION
+        event.severity = Severity.LOW
+        event.confidence = 0.5  # below generic threshold — only the class rule can catch it
+        self.correlator.process(event)
+        incidents = self.correlator.get_incidents()
+        self.assertEqual(len(incidents), 1)
+        self.assertEqual(incidents[0]["rule_name"], "RULE_5_EXFILTRATION")
+        self.assertEqual(self.correlator.get_stats()["by_threat_class"], {"EXFILTRATION": 1})
+        self.assertIsNotNone(self.correlator.get_incident(incidents[0]["incident_id"]))
+
+    def test_benign_severity_ml_guess_suppressed(self):
+        """A class guess whose hybrid score maps to BENIGN must not become an incident."""
+        event = UnifiedEvent(layer=EventLayer.NETWORK, src_ip="10.0.0.9", dst_ip="10.0.0.1")
+        event.threat_class = ThreatClass.LATERAL_MOVEMENT
+        event.severity = Severity.BENIGN
+        event.confidence = 0.45
+        self.correlator.process(event)
+        self.assertEqual(self.correlator.get_incidents(), [])
+
+    def test_mitigation_rejects_injection(self):
+        """Mitigation scripts must only interpolate validated IPs / PIDs."""
+        from agent.playbook.generator import build_mitigation
+        ok = build_mitigation({"threat_class": "BRUTE_FORCE", "src_ip": "172.25.0.30"})
+        self.assertIn("iptables -A INPUT -s 172.25.0.30 -j DROP", ok["script"])
+
+        bad = build_mitigation({"threat_class": "BRUTE_FORCE", "src_ip": "1.2.3.4; rm -rf /"})
+        self.assertIsNone(bad)
+        c2 = build_mitigation({"threat_class": "C2_BEACON", "dst_ip": "198.51.100.77", "pid": "1; reboot"})
+        self.assertNotIn("reboot", c2["script"])
+
+
 if __name__ == "__main__":
     unittest.main()

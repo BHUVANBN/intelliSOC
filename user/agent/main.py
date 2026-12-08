@@ -7,21 +7,23 @@ import os
 import sys
 import logging
 import threading
-import asyncio
 import uvicorn
+
+# Ensure log dir exists BEFORE creating the FileHandler (otherwise startup crashes)
+LOG_DIR = os.getenv("LOG_DIR", "/app/logs")
+_handlers = [logging.StreamHandler(sys.stdout)]
+try:
+    os.makedirs(LOG_DIR, exist_ok=True)
+    _handlers.append(logging.FileHandler(os.path.join(LOG_DIR, "agent.log"), mode="a"))
+except OSError:
+    pass  # stdout logging only
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(name)-22s] %(levelname)s %(message)s",
-    handlers=[
-        logging.StreamHandler(sys.stdout),
-        logging.FileHandler("/app/logs/agent.log", mode="a"),
-    ]
+    handlers=_handlers,
 )
 log = logging.getLogger("main")
-
-# Ensure log dir exists
-os.makedirs("/app/logs", exist_ok=True)
 
 from agent.capture.network_capture   import NetworkCapture
 from agent.capture.endpoint_capture  import EndpointCapture
@@ -33,7 +35,7 @@ from agent.api.server                 import create_app
 
 def start_capture_threads(normalizer: Normalizer):
     """Launch network and endpoint capture in background threads."""
-    net_capture  = NetworkCapture(normalizer=normalizer)
+    net_capture  = NetworkCapture(normalizer=normalizer, iface=os.getenv("LISTEN_IFACE", "eth0"))
     ep_capture   = EndpointCapture(normalizer=normalizer)
 
     net_thread = threading.Thread(

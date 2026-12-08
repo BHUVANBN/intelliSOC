@@ -22,6 +22,18 @@ SUPPRESSION_WINDOW_S = int(os.getenv("SUPPRESSION_WINDOW_S", "300"))
 CONFIDENCE_MEDIUM = float(os.getenv("CONFIDENCE_MEDIUM", "0.55"))
 
 
+def enum_str(value) -> Optional[str]:
+    """
+    Return the plain string value of an enum or string.
+
+    `str()` on a (str, Enum) member returns "ThreatClass.C2_BEACON" on Python 3.11+,
+    so comparisons like `str(tc) == "C2_BEACON"` silently fail. Always use this helper.
+    """
+    if value is None:
+        return None
+    return str(getattr(value, "value", value)).split(".")[-1]
+
+
 class Incident:
     """Fix 5: Full context fields including mitre_id, process_name, shap_features."""
 
@@ -32,7 +44,7 @@ class Incident:
         self.dst_ip = event.dst_ip
         self.dst_port = event.dst_port
         self.protocol = event.protocol
-        self.layer = str(event.layer) if event.layer else "network"
+        self.layer = enum_str(event.layer) or "network"
         self.threat_class = event.threat_class
         self.severity = event.severity or Severity.MEDIUM
         self.confidence = event.confidence or 0.0
@@ -42,6 +54,7 @@ class Incident:
         self.suppression_count = 0
         # Fix 5: Context fields
         self.process_name = event.process_name
+        self.pid = event.pid
         self.user = event.user
         self.shap_features = event.shap_features or {}
         # MITRE mapping — use event.mitre_id (set by predictor) or derive
@@ -49,7 +62,7 @@ class Incident:
             self.mitre_id = event.mitre_id
         else:
             from agent.correlation.mitre_mapper import map_mitre
-            self.mitre_id = map_mitre(str(event.threat_class)) if event.threat_class else None
+            self.mitre_id = map_mitre(enum_str(event.threat_class)) if event.threat_class else None
 
     def to_dict(self):
         return {
@@ -59,14 +72,15 @@ class Incident:
             "dst_ip": self.dst_ip,
             "dst_port": self.dst_port,
             "protocol": self.protocol,
-            "layer": str(self.layer).split('.')[-1] if self.layer else None,
-            "threat_class": str(self.threat_class).split('.')[-1] if self.threat_class else None,
-            "severity": str(self.severity).split('.')[-1] if self.severity else None,
+            "layer": enum_str(self.layer),
+            "threat_class": enum_str(self.threat_class),
+            "severity": enum_str(self.severity),
             "confidence": self.confidence,
             "rule_name": self.rule_name,
             "mitre_id": self.mitre_id,
             "explanation": self.explanation,
             "process_name": self.process_name,
+            "pid": self.pid,
             "user": self.user,
             "shap_features": self.shap_features,
             "suppressed": self.suppressed,
@@ -121,7 +135,7 @@ class Correlator:
         # --- Whitelist / Noise Reduction ---
         src = str(event.src_ip).strip()
         dst = str(event.dst_ip).strip()
-        tc  = str(event.threat_class)
+        tc  = enum_str(event.threat_class) or "BENIGN"
         if event.dst_port == 8000 and src == "172.25.0.1":
             return None
 
@@ -150,6 +164,11 @@ class Correlator:
             )
             return Incident(event, "RULE_4_C2_BEACON")
 
+        # ML-driven rules below need a non-benign hybrid score; otherwise a
+        # low-confidence guess would become an incident with severity BENIGN.
+        if enum_str(event.severity) == "BENIGN":
+            return None
+
         # --- Rule 5: Exfiltration ---
         if tc == "EXFILTRATION":
             return Incident(event, "RULE_5_EXFILTRATION")
@@ -159,7 +178,7 @@ class Correlator:
             return Incident(event, "RULE_2_LATERAL_MOVEMENT")
 
         # --- Generic High-Confidence ML ---
-        if tc not in ("BENIGN", "None") and event.confidence and event.confidence >= CONFIDENCE_MEDIUM:
+        if tc != "BENIGN" and event.confidence and event.confidence >= CONFIDENCE_MEDIUM:
             return Incident(event, "RULE_ML_GENERIC")
 
         return None
@@ -167,7 +186,8 @@ class Correlator:
     def _dispatch(self, inc: Incident):
         """Thread-safe dispatch with deduplication."""
         now = datetime.now(timezone.utc)
-        dedup_key = (inc.src_ip, inc.dst_ip, str(inc.threat_class))
+        dedup_key = (inc.src_ip, inc.dst_ip, enum_str(inc.threat_class))
+        self._prune_dedup_cache(now)
 
         existing = self._dedup_cache.get(dedup_key)
         if existing and (now - existing.timestamp).total_seconds() < SUPPRESSION_WINDOW_S:
@@ -179,10 +199,10 @@ class Correlator:
         self._dedup_cache[dedup_key] = inc
         self._stats["total_incidents"] += 1
 
-        tc_str = str(inc.threat_class)
+        tc_str = enum_str(inc.threat_class)
         self._stats["by_threat_class"][tc_str] = self._stats["by_threat_class"].get(tc_str, 0) + 1
         # Fix 7: populate by_severity
-        sev_str = str(inc.severity)
+        sev_str = enum_str(inc.severity)
         self._stats["by_severity"][sev_str] = self._stats["by_severity"].get(sev_str, 0) + 1
 
         # Redis Stream Push
@@ -204,10 +224,29 @@ class Correlator:
                 log.debug(f"WS error: {e}")
 
         log.info(
-            f"[{inc.severity}] {inc.threat_class} | "
+            f"[{sev_str}] {tc_str} | "
             f"{inc.src_ip}→{inc.dst_ip}:{inc.dst_port} | "
             f"conf={inc.confidence:.2f}"
         )
+
+    def _prune_dedup_cache(self, now: datetime):
+        """Drop dedup entries older than the suppression window (bounded memory)."""
+        if len(self._dedup_cache) < 1000:
+            return
+        stale = [
+            k for k, v in self._dedup_cache.items()
+            if (now - v.timestamp).total_seconds() >= SUPPRESSION_WINDOW_S
+        ]
+        for k in stale:
+            del self._dedup_cache[k]
+
+    def get_incident(self, incident_id: str) -> Optional[dict]:
+        """Look up a single incident by ID."""
+        with self._lock:
+            for inc in reversed(self._incidents):
+                if inc.incident_id == incident_id:
+                    return inc.to_dict()
+        return None
 
     def get_incidents(self, limit: int = 50, offset: int = 0) -> List[dict]:
         with self._lock:
@@ -216,10 +255,10 @@ class Correlator:
 
     def get_stats(self) -> dict:
         with self._lock:
-            eps = 0
-            depth = 0
             return {
-                **self._stats,
-                "events_per_second": round(eps, 1),
-                "queue_depth": depth,
+                "total_incidents": self._stats["total_incidents"],
+                "by_threat_class": dict(self._stats["by_threat_class"]),
+                "by_severity": dict(self._stats["by_severity"]),
+                "events_per_second": 0.0,
+                "queue_depth": 0,
             }

@@ -4,7 +4,7 @@ Alert Schema — Pydantic models for the FastAPI REST/WebSocket API.
 from __future__ import annotations
 from datetime import datetime
 from typing import Optional, Dict, List, Any
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class AlertPayload(BaseModel):
@@ -48,6 +48,8 @@ class StatsResponse(BaseModel):
 
 
 class HealthResponse(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
     status:       str
     model_loaded: bool
     uptime_s:     float

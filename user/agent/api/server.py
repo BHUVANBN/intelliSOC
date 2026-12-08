@@ -20,13 +20,30 @@ from agent.api.alert_schema import (
     AlertPayload, PlaybookResponse, StatsResponse, HealthResponse
 )
 from agent.correlation.correlator import Correlator
-from agent.playbook.generator import generate_playbook
+from agent.correlation.mitre_mapper import MITRE_MAP
+from agent.inference.model_loader import MODEL_PATH
+from agent.playbook.generator import generate_playbook, build_mitigation
 from agent.simulation.engine import SimulationEngine
 from agent.simulation.profiles import ATTACK_PROFILES
 
 log = logging.getLogger("api.server")
 
 _START_TIME = time.time()
+
+# Mitigation scripts run real commands (iptables/kill) inside the container.
+# Set ENABLE_MITIGATION_EXEC=false to make the endpoint a dry-run.
+ENABLE_MITIGATION_EXEC = os.getenv("ENABLE_MITIGATION_EXEC", "true").lower() in ("1", "true", "yes")
+MITIGATION_TIMEOUT_S = 15
+
+# Simulation incident-ID prefix → attack profile
+_SIM_PREFIX_MAP = {
+    "BRU": "brute_force",
+    "C2":  "c2_beacon",
+    "C2_": "c2_beacon",
+    "LAT": "lateral_movement",
+    "DAT": "data_exfiltration",
+    "FAL": "false_positive",
+}
 
 
 class ConnectionManager:
@@ -127,9 +144,7 @@ def create_app(correlator: Correlator, normalizer=None) -> FastAPI:
     async def health():
         return {
             "status": "ok",
-            "model_loaded": os.path.exists(
-                "/app/agent/inference/models/model.pkl"
-            ),
+            "model_loaded": os.path.exists(MODEL_PATH),
             "uptime_s": round(time.time() - _START_TIME, 1),
             "total_events": normalizer.total_events if normalizer else 0,
         }
@@ -139,7 +154,7 @@ def create_app(correlator: Correlator, normalizer=None) -> FastAPI:
     # ──────────────────────────────────────────────────────────────────
 
     @app.get("/api/incidents", tags=["Incidents"])
-    async def get_incidents(limit: int = Query(50, le=500), offset: int = 0):
+    async def get_incidents(limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0)):
         """Retrieve recent incidents, newest first."""
         return {"incidents": correlator.get_incidents(limit=limit, offset=offset)}
 
@@ -163,8 +178,13 @@ def create_app(correlator: Correlator, normalizer=None) -> FastAPI:
             body = {}
 
         attack_type = body.get("attack_type")
-        speed = body.get("speed", 1.0)
-        
+        try:
+            speed = float(body.get("speed", 1.0))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="speed must be a number")
+        if not 0.1 <= speed <= 20:
+            raise HTTPException(status_code=400, detail="speed must be between 0.1 and 20")
+
         if attack_type != "demo" and attack_type not in ATTACK_PROFILES:
             raise HTTPException(status_code=400, detail="Invalid attack type")
 
@@ -207,34 +227,24 @@ def create_app(correlator: Correlator, normalizer=None) -> FastAPI:
     @app.get("/api/playbook/{incident_id}", tags=["Playbooks"])
     async def get_playbook(incident_id: str):
         """Generate a response playbook for a specific incident."""
-        all_inc = correlator.get_incidents(limit=10_000)
-        incident = None
-        for inc in all_inc:
-            if str(inc["incident_id"]) == str(incident_id):
-                incident = inc
-                break
+        incident = correlator.get_incident(incident_id)
 
         if not incident:
-            # Check if it's a simulation ID (e.g., SIM-BRU-1)
+            # Simulation alert IDs look like SIM-BRU-12 / SIM-C2_-4
             if incident_id.startswith("SIM-"):
-                 prefix = incident_id.split("-")[1] # BRU, C2, LAT, DAT
-                 mapping = {
-                     "BRU": "brute_force",
-                     "C2":  "c2_beacon",
-                     "LAT": "lateral_movement",
-                     "DAT": "data_exfiltration"
-                 }
-                 p_id = mapping.get(prefix, "brute_force")
-                 profile = ATTACK_PROFILES.get(p_id)
-                 if profile:
-                     return {
-                         "title": f"SIMULATED: {profile['name']}",
-                         "threat_class": p_id.upper(),
-                         "steps": profile['playbook']
-                     }
+                parts = incident_id.split("-")
+                p_id = _SIM_PREFIX_MAP.get(parts[1] if len(parts) > 1 else "")
+                profile = ATTACK_PROFILES.get(p_id) if p_id else None
+                if profile:
+                    return {
+                        "title": f"SIMULATED: {profile['name']}",
+                        "threat_class": p_id.upper(),
+                        "steps": profile['playbook']
+                    }
             raise HTTPException(status_code=404, detail="Incident not found")
 
-        playbook = generate_playbook(incident)
+        # generate_playbook may call an LLM over HTTP — keep it off the event loop
+        playbook = await asyncio.to_thread(generate_playbook, incident)
         if not playbook:
             raise HTTPException(status_code=404, detail="No playbook for BENIGN incidents")
 
@@ -242,40 +252,82 @@ def create_app(correlator: Correlator, normalizer=None) -> FastAPI:
 
     @app.post("/api/playbook/mitigate", tags=["Playbooks"])
     async def mitigate_incident(request: Request):
-        """Execute a mitigation script and return the terminal output."""
+        """
+        Execute the server-generated mitigation for an incident.
+
+        The script is rebuilt on the server from the stored incident (validated IPs/PIDs only).
+        Any script sent by the client is ignored, so this endpoint cannot run arbitrary commands.
+        """
         try:
             body = await request.json()
-            incident_id = body.get("incident_id")
-            script = body.get("script")
-            
-            if not script:
-                raise HTTPException(status_code=400, detail="No script provided")
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid JSON body")
 
-            log.info(f"Executing mitigation for incident {incident_id}")
-            
-            import subprocess
-            # Execute the bash script
-            process = subprocess.Popen(
-                ['/bin/bash'],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True
-            )
-            stdout, stderr = process.communicate(input=script)
-            
-            status = "success" if process.returncode == 0 else "error"
-            message = "Mitigation script executed successfully" if status == "success" else "Mitigation script failed"
-            
+        incident_id = str(body.get("incident_id") or "")
+        incident = correlator.get_incident(incident_id)
+        if not incident:
+            raise HTTPException(status_code=404, detail="Incident not found")
+
+        mitigation = build_mitigation(incident)
+        if not mitigation:
+            raise HTTPException(status_code=400, detail="No automated mitigation for this incident")
+
+        script = mitigation["script"]
+        if not ENABLE_MITIGATION_EXEC:
             return {
-                "status": status,
-                "message": message,
-                "output": stdout if status == "success" else stderr,
-                "return_code": process.returncode
+                "status": "success",
+                "message": "Dry run — execution disabled (ENABLE_MITIGATION_EXEC=false)",
+                "output": script,
+                "return_code": 0,
             }
+
+        log.info(f"Executing mitigation for incident {incident_id}")
+
+        def _run():
+            import subprocess
+            return subprocess.run(
+                ["/bin/bash"], input=script, capture_output=True,
+                text=True, timeout=MITIGATION_TIMEOUT_S,
+            )
+
+        try:
+            proc = await asyncio.to_thread(_run)
         except Exception as e:
             log.error(f"Mitigation execution failed: {e}")
-            raise HTTPException(status_code=500, detail=str(e))
+            raise HTTPException(status_code=500, detail="Mitigation execution failed")
+
+        ok = proc.returncode == 0
+        return {
+            "status": "success" if ok else "error",
+            "message": "Mitigation script executed successfully" if ok else "Mitigation script failed",
+            "output": proc.stdout if ok else proc.stderr,
+            "return_code": proc.returncode,
+        }
+
+    @app.get("/api/mitre/navigator", tags=["Playbooks"])
+    async def mitre_navigator():
+        """Export detected techniques as a MITRE ATT&CK Navigator layer (v4.5)."""
+        counts = correlator.get_stats().get("by_threat_class", {})
+        techniques = []
+        for tc, n in counts.items():
+            entry = MITRE_MAP.get(tc)
+            if not entry or not entry.get("technique_id"):
+                continue
+            techniques.append({
+                "techniqueID": entry["technique_id"],
+                "score": n,
+                "comment": f"{tc}: {n} incident(s)",
+                "enabled": True,
+            })
+        return {
+            "name": "intelli-SOC Detections",
+            "versions": {"attack": "14", "navigator": "4.9.1", "layer": "4.5"},
+            "domain": "enterprise-attack",
+            "description": "Techniques detected by intelli-SOC",
+            "techniques": techniques,
+            "gradient": {"colors": ["#ffe766", "#ff6666"], "minValue": 0,
+                         "maxValue": max((t["score"] for t in techniques), default=1)},
+        }
 
     @app.get("/api/stats", response_model=StatsResponse, tags=["Stats"])
     async def get_stats():
@@ -296,9 +348,14 @@ def create_app(correlator: Correlator, normalizer=None) -> FastAPI:
             while True:
                 data = await ws.receive_text()
                 # allow client to set speed via WS
-                msg = json.loads(data)
-                if msg.get("type") == "set_speed":
-                    sim_engine.speed = float(msg.get("speed", 1.0))
+                try:
+                    msg = json.loads(data)
+                    if isinstance(msg, dict) and msg.get("type") == "set_speed":
+                        speed = float(msg.get("speed", 1.0))
+                        if 0.1 <= speed <= 20:
+                            sim_engine.speed = speed
+                except (ValueError, TypeError):
+                    continue
         except WebSocketDisconnect:
             pass
         finally:

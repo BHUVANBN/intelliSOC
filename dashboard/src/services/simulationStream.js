@@ -13,7 +13,8 @@ export const connectSimulation = () => {
     socket = new WebSocket(WS_URL);
     
     socket.onmessage = (e) => {
-        const msg = JSON.parse(e.data);
+        let msg;
+        try { msg = JSON.parse(e.data); } catch { return; }
         listeners.forEach(cb => cb(msg));
     };
     

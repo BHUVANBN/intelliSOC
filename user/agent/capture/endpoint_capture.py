@@ -131,6 +131,8 @@ class EndpointCapture:
         self._running = False
         self._reader = AuditdReader()
         self._known_pids: Dict[int, dict] = {}
+        # (pid, remote_ip, remote_port) already reported — avoids re-pushing every scan
+        self._reported_conns: set = set()
         log.info("EndpointCapture initialized")
 
     def _process_audit_event(self, ev: dict) -> Optional[UnifiedEvent]:
@@ -173,6 +175,7 @@ class EndpointCapture:
         if not PSUTIL_AVAILABLE:
             return
 
+        live_conns = set()
         for proc in psutil.process_iter(["pid", "name", "ppid", "username", "connections"]):
             try:
                 info = proc.info
@@ -193,6 +196,11 @@ class EndpointCapture:
                 if external_conns and info["ppid"] == 1:
                     # Orphaned process with external connection — C2 indicator
                     for conn in external_conns:
+                        conn_key = (pid, conn.raddr.ip, conn.raddr.port)
+                        live_conns.add(conn_key)
+                        if conn_key in self._reported_conns:
+                            continue
+                        self._reported_conns.add(conn_key)
                         event = UnifiedEvent(
                             layer        = EventLayer.ENDPOINT,
                             process_name = info["name"],
@@ -215,6 +223,9 @@ class EndpointCapture:
             except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
                 continue
 
+        # Forget connections that have closed so a reconnect is reported again
+        self._reported_conns &= live_conns
+
     def start(self):
         """Start endpoint monitoring (blocking loop)."""
         self._running = True
@@ -230,8 +241,11 @@ class EndpointCapture:
                     log.debug(f"Endpoint event: [{unified.audit_key}] "
                               f"{unified.process_name} (uid={unified.user})")
 
-            # Scan running processes every 5s
-            self._scan_processes()
+            # Scan running processes every loop (2s)
+            try:
+                self._scan_processes()
+            except Exception as e:
+                log.debug(f"Process scan error: {e}")
             time.sleep(2)
 
     def stop(self):

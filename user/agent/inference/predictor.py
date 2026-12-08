@@ -116,8 +116,8 @@ class Predictor:
                 self._shap_explainer_net = shap.TreeExplainer(self._loader.net_model)
             if self._loader.is_loaded("endpoint"):
                 self._shap_explainer_ep = shap.TreeExplainer(self._loader.ep_model)
-        except Exception:
-            log.warning("SHAP limited/disabled.")
+        except Exception as e:
+            log.warning(f"SHAP limited/disabled: {e}")
 
     def predict_batch(self, events: List[UnifiedEvent]) -> List[Dict]:
         results = []
@@ -138,6 +138,11 @@ class Predictor:
             else:
                 feats = [endpoint_to_feature_vector(event)]
 
+            # Scalers fitted on DataFrames expect matching column names
+            names = getattr(scaler, "feature_names_in_", None)
+            if names is not None and len(names) == len(feats[0]):
+                import pandas as pd
+                feats = pd.DataFrame(feats, columns=list(names))
             X_scaled = scaler.transform(feats)
             probs = model.predict_proba(X_scaled)[0]
             
@@ -178,9 +183,11 @@ class Predictor:
             try:
                 sv = explainer.shap_values(X_scaled)
                 if isinstance(sv, list):
+                    # Older SHAP: list of (samples, features) arrays, one per class
                     class_sv = sv[class_idx][0]
                 elif sv.ndim == 3:
-                    class_sv = sv[class_idx, 0, :]
+                    # SHAP >= 0.45: (samples, features, classes)
+                    class_sv = sv[0, :, class_idx]
                 else:
                     class_sv = sv[0]
 
@@ -208,6 +215,8 @@ class Predictor:
                     "discovery_score": "Internal reconnaissance",
                     "uid": "Non-standard user context",
                     "file_access_count": "Massive file access",
+                    "file_count": "Massive file access",
+                    "has_net": "Process holds network connection",
                 }
                 reasons = [human.get(f, f.replace("_", " ").title()) for f, _ in top5[:3]]
                 return (
@@ -226,7 +235,13 @@ class Predictor:
             batch = self.normalizer.drain_batch(max_events=200)
             if batch:
                 start_t = time.time()
-                results = self.predict_batch(batch)
+                try:
+                    results = self.predict_batch(batch)
+                except Exception as e:
+                    # Never let one bad batch kill the inference thread
+                    log.error(f"Batch inference failed ({len(batch)} events dropped): {e}")
+                    time.sleep(batch_delay)
+                    continue
 
                 # Fix 4: Populate event.shap_features and event.mitre_id
                 for event, res in zip(batch, results):
@@ -236,7 +251,10 @@ class Predictor:
                     event.explanation = res["explanation"]
                     event.shap_features = res.get("shap_features", {})
                     event.mitre_id = res.get("mitre_id")
-                    self.correlator.process(event)
+                    try:
+                        self.correlator.process(event)
+                    except Exception as e:
+                        log.error(f"Correlation failed: {e}")
 
                 elapsed = (time.time() - start_t) * 1000
                 if len(batch) > 10:

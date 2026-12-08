@@ -19,11 +19,13 @@ FEATURES = [
     "file_access_count", "discovery_score"
 ]
 
-MODEL_DIR = "/home/batman/intelli-SOC/user/models"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+# Write straight into the agent's model directory (mounted into the user container)
+MODEL_DIR = os.path.join(BASE_DIR, "..", "user", "agent", "inference", "models")
 os.makedirs(MODEL_DIR, exist_ok=True)
 
 def train():
-    data_path = "/home/batman/intelli-SOC/ml_training/data/raw/endpoint_threat_data.csv"
+    data_path = os.path.join(BASE_DIR, "data", "raw", "endpoint_threat_data.csv")
     if not os.path.exists(data_path):
         log.error(f"Data not found: {data_path}")
         return

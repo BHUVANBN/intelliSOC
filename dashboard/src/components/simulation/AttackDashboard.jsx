@@ -1,300 +1,260 @@
-import { useState, useEffect, useRef, useMemo } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { api } from '../../services/api'
-import { subscribeSimulation, simulationSocket } from '../../services/simulationStream'
+import { subscribeSimulation } from '../../services/simulationStream'
 import AttackBriefing from './AttackBriefing'
 import { getRandomLog } from './LogGenerator'
-import './sim_styles.css'
+import Icon from '../Icon'
 
 const NORMAL_LOG_THRESHOLD = 8
 
-/* ── COMPONENT: NETWORK TOPOLOGY ── */
-function NetworkTopology({ activeLayer, attackStarted }) {
+const DEMO_PROFILE = {
+  name: 'Full Attack Lifecycle',
+  mitre: { id: 'Multi-stage' },
+  playbook: [
+    { step: 1, action: 'Isolate affected hosts from the network' },
+    { step: 2, action: 'Revoke credentials and active sessions' },
+    { step: 3, action: 'Block C2 and exfiltration destinations at the perimeter' },
+  ],
+}
+
+/* ── Gateway → Endpoint → C2 strip ── */
+function Topology({ activeLayer, attackStarted }) {
+  const node = (key, icon, label) => (
+    <div className={`topo-node ${activeLayer === key ? 'active' : ''} ${attackStarted && key === 'network' ? 'hit' : ''}`}>
+      <span className="row-icon"><Icon name={icon} size={20} /></span>
+      {label}
+    </div>
+  )
   return (
-    <div className="card" style={{ padding: '16px', background: 'rgba(0,0,0,0.2)', marginBottom: '16px' }}>
-      <div className="eyebrow" style={{ marginBottom: '16px' }}>Network Topology & Propagation</div>
-      <div style={{ position: 'relative', height: '140px', display: 'flex', alignItems: 'center', justifyContent: 'space-around' }}>
-        <svg style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', zIndex: 0 }}>
-          <line x1="25%" y1="50%" x2="50%" y2="50%" stroke="rgba(255,255,255,0.05)" strokeDasharray="4" />
-          <line x1="50%" y1="50%" x2="75%" y2="50%" stroke="rgba(255,255,255,0.05)" strokeDasharray="4" />
-        </svg>
-        <div className={`node ${activeLayer === 'network' ? 'node-active' : ''} ${attackStarted ? 'compromised' : ''}`} style={{ zIndex: 1, textAlign: 'center' }}>
-          <div style={{ fontSize: '1.2rem' }}>🌐</div><div style={{ fontSize: '0.6rem', fontWeight: 800 }}>GW</div>
-        </div>
-        <div className={`node ${activeLayer === 'endpoint' ? 'node-active' : ''}`} style={{ zIndex: 1, textAlign: 'center' }}>
-          <div style={{ fontSize: '1.2rem' }}>💻</div><div style={{ fontSize: '0.6rem', fontWeight: 800 }}>EP</div>
-        </div>
-        <div className={`node ${activeLayer === 'c2' ? 'node-active' : ''}`} style={{ zIndex: 1, textAlign: 'center', opacity: activeLayer === 'c2' ? 1 : 0.3 }}>
-          <div style={{ fontSize: '1.2rem' }}>☁️</div><div style={{ fontSize: '0.6rem', fontWeight: 800 }}>C2</div>
-        </div>
-      </div>
+    <div className="boxed-list topology">
+      {node('network', 'wired', 'Gateway')}
+      <span className="topo-link" />
+      {node('endpoint', 'computer', 'Endpoint')}
+      <span className="topo-link" />
+      {node('c2', 'server', 'C2')}
     </div>
   )
 }
 
+/* ── Finished state ── */
 function SimulationSummary({ profile, alerts, logs, onBack }) {
-  const [selectedAlert, setSelectedAlert] = useState(null);
   return (
-    <div className="card anim-slide-up" style={{
-      background: 'linear-gradient(135deg, rgba(10,132,255,0.1), rgba(0,0,0,0.5))',
-      border: '1px solid var(--blue)', padding: '40px', textAlign: 'left', maxWidth: '1100px', margin: '0 auto'
-    }}>
-      <div style={{ textAlign: 'center', marginBottom: 40 }}>
-         <div style={{ fontSize: 64, marginBottom: 20 }}>✅</div>
-         <h2 style={{ fontSize: '2.2rem', fontWeight: 900, marginBottom: 12 }}>Simulation Success</h2>
-         <p style={{ color: 'var(--text-secondary)' }}>Scenario: {profile?.name} · SOC Pipeline Validated</p>
+    <div className="clamp fade-in">
+      <div className="status-page" style={{ paddingTop: 24, paddingBottom: 32 }}>
+        <Icon name="ok" size={64} style={{ color: 'var(--green)' }} />
+        <div className="title-2">Simulation complete</div>
+        <div>{profile?.name}. The detection pipeline processed every stage.</div>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 20, marginBottom: 48 }}>
-         <div className="card" style={{ background: 'rgba(255,255,255,0.03)', textAlign: 'center' }}>
-            <div className="meta-label">Total Events</div>
-            <div className="stat-num" style={{ color: 'var(--blue)', fontSize: '2rem' }}>{logs.length}</div>
-         </div>
-         <div className="card" style={{ background: 'rgba(255,255,255,0.03)', textAlign: 'center' }}>
-            <div className="meta-label">Threats Caught</div>
-            <div className="stat-num" style={{ color: 'var(--red)', fontSize: '2rem' }}>{alerts.length}</div>
-         </div>
-         <div className="card" style={{ background: 'rgba(255,255,255,0.03)', textAlign: 'center' }}>
-            <div className="meta-label">Response Time</div>
-            <div className="stat-num" style={{ color: 'var(--purple)', fontSize: '2rem' }}>~1.2s</div>
-         </div>
+
+      <div className="stats" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
+        <div className="stat"><span className="stat-label">Events replayed</span><span className="stat-value">{logs.length}</span></div>
+        <div className="stat"><span className="stat-label">Alerts raised</span><span className="stat-value" style={{ color: alerts.length ? 'var(--red)' : undefined }}>{alerts.length}</span></div>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 32 }}>
-         <div>
-            <div className="eyebrow" style={{ marginBottom: 16 }}>Captured Alerts Audit</div>
-            <div style={{ maxHeight: '400px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
-               {alerts.length === 0 ? <p style={{ opacity: 0.5 }}>No alerts detected.</p> : 
-                 alerts.map((a, i) => (
-                   <div key={i} className="card" style={{ borderLeft: '4px solid var(--red)', cursor: 'pointer', background: selectedAlert === a ? 'rgba(255,69,58,0.1)' : 'rgba(255,255,255,0.02)', padding: '12px 16px' }}
-                        onClick={() => setSelectedAlert(a)}>
-                      <div className="meta-label" style={{ color: 'var(--red)', marginBottom: 4 }}>DETECTION: {a.alert_id}</div>
-                      <div style={{ fontSize: '0.85rem', fontWeight: 700 }}>{a.description}</div>
-                   </div>
-                 ))
-               }
-            </div>
-         </div>
-         <div className="card" style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.05)' }}>
-            <div className="eyebrow" style={{ marginBottom: 16 }}>AI Response Playbook</div>
-            {selectedAlert ? (
-               <div className="anim-fade-up">
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: 24, padding: 12, borderLeft: '2px solid var(--blue)', background: 'rgba(10,132,255,0.05)' }}>{selectedAlert.description}</div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                     {profile?.playbook?.map((step, i) => (
-                        <div key={i} style={{ display: 'flex', gap: 12, fontSize: '0.85rem' }}>
-                           <div style={{ color: 'var(--blue)', fontWeight: 900 }}>0{i+1}.</div>
-                           <div style={{ color: 'rgba(255,255,255,0.8)' }}>{step.action || step}</div>
-                        </div>
-                     ))}
-                     {!profile?.playbook && <div style={{ opacity: 0.5 }}>Standard isolation procedure recommended.</div>}
+
+      <section className="group">
+        <div className="group-header"><div className="heading">Alerts</div></div>
+        <div className="boxed-list">
+          {alerts.length === 0
+            ? <div className="row dim">No alerts were raised.</div>
+            : alerts.map((a, i) => (
+                <div key={i} className="row">
+                  <Icon name="warning" size={16} style={{ color: 'var(--red)' }} />
+                  <div className="row-text">
+                    <div className="row-title">{a.description}</div>
+                    <div className="row-subtitle mono">{a.alert_id}</div>
                   </div>
-               </div>
-            ) : <div style={{ textAlign: 'center', padding: 40, opacity: 0.5 }}>Select an alert to audit response</div>}
-         </div>
-      </div>
-      <div style={{ marginTop: 40, textAlign: 'center' }}>
-        <button className="card-btn" style={{ width: 'auto', padding: '14px 40px' }} onClick={onBack}>RETURN TO LAB HUB</button>
+                  <span className="caption numeric">{Math.round((a.confidence || 0) * 100)}%</span>
+                </div>
+              ))}
+        </div>
+      </section>
+
+      {profile?.playbook?.length > 0 && (
+        <section className="group">
+          <div className="group-header"><div className="heading">Recommended response</div></div>
+          <div className="boxed-list">
+            {profile.playbook.map((s, i) => (
+              <div key={i} className="row" style={{ minHeight: 46 }}>
+                <span className="numeric faint" style={{ width: 18, textAlign: 'right' }}>{i + 1}</span>
+                <div className="row-text">{s.action || s}</div>
+                {s.urgency && <span className="tag">{s.urgency}</span>}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <div style={{ display: 'flex', justifyContent: 'center', marginTop: 8 }}>
+        <button className="btn pill" onClick={onBack}><Icon name="back" size={14} /> Back to Scenarios</button>
       </div>
     </div>
   )
 }
 
-function AttackDashboard({ attackType, onStop }) {
-  const [phase, setPhase] = useState('briefing')
+function AttackDashboard({ attackType, onBack }) {
+  const [phase, setPhase] = useState('briefing') // briefing | running
   const [logs, setLogs] = useState([])
   const [alerts, setAlerts] = useState([])
   const [activeLayer, setActiveLayer] = useState('network')
-  const [redAlert, setRedAlert] = useState(false)
-  const [status, setStatus] = useState({ status: 'idle', progress: 0, speed: 1.0 })
-  const [profile, setProfile] = useState(null)
-  const [selectedLog, setSelectedLog] = useState(null)
-  const [activeTab, setActiveTab] = useState('logs')
   const [attackStarted, setAttackStarted] = useState(false)
-  
+  const [status, setStatus] = useState({ status: 'idle', progress: 0 })
+  const [profile, setProfile] = useState(attackType === 'demo' ? DEMO_PROFILE : null)
+  const [selectedLog, setSelectedLog] = useState(null)
+  const [view, setView] = useState('logs') // logs | alerts
+  const [startError, setStartError] = useState(null)
+
   const logCountRef = useRef(0)
-  const logsEndRef = useRef(null)
+  const logViewRef = useRef(null)
 
   useEffect(() => {
-    const loadProfile = async () => {
-      try {
-        const data = await api.getSimulationProfiles()
-        let p = data.profiles.find(p => p.id === attackType)
-        if (attackType === 'demo') {
-           p = { name: 'Multi-Stage Demo', icon: '🎬', mitre: { id: 'CHAIN', technique: 'Full Lifecycle' }, playbook: ['Isolate network', 'Revoke tokens', 'Reset domain'] }
-        }
-        setProfile(p)
-      } catch (err) { console.error(err) }
-    }
-    loadProfile()
+    if (attackType === 'demo') return
+    api.getSimulationProfiles()
+      .then(data => setProfile(data.profiles.find(p => p.id === attackType) || null))
+      .catch(err => console.error(err))
   }, [attackType])
 
   useEffect(() => {
     if (phase !== 'running') return
-    // Reset local state for fresh simulation start
     logCountRef.current = 0
     setLogs([])
     setAlerts([])
-    
+
     const unsub = subscribeSimulation((msg) => {
       if (msg.type === 'log') {
         logCountRef.current += 1
-        const simulated = getRandomLog(attackType, logCountRef.current, NORMAL_LOG_THRESHOLD)
-        const enriched = { ...simulated, timestamp: new Date().toISOString() }
-        if (logCountRef.current === NORMAL_LOG_THRESHOLD + 1) {
-          setAttackStarted(true)
-          setRedAlert(true)
-          setTimeout(() => setRedAlert(false), 2000)
-        }
-        setActiveLayer(simulated.layer || 'network')
-        setLogs(prev => [...prev.slice(-200), enriched])
+        const entry = { ...getRandomLog(attackType, logCountRef.current, NORMAL_LOG_THRESHOLD), timestamp: new Date().toISOString() }
+        if (logCountRef.current === NORMAL_LOG_THRESHOLD + 1) setAttackStarted(true)
+        setActiveLayer(entry.layer || 'network')
+        setLogs(prev => [...prev.slice(-300), entry])
       } else if (msg.type === 'alert') {
-        const newAlert = { ...msg.data, receivedAt: new Date().toISOString() }
-        setAlerts(prev => [...prev, newAlert])
-        // Switch to ALERTS tab automatically for the very first alert
-        if (alerts.length === 0) setActiveTab('alerts')
+        setAlerts(prev => [...prev, { ...msg.data, receivedAt: new Date().toISOString() }])
       } else if (msg.type === 'status') {
         setStatus(msg.data)
       }
     })
-    return () => {
-      unsub()
-      logCountRef.current = 0
-    }
+    return () => { unsub(); logCountRef.current = 0 }
   }, [phase, attackType])
 
+  // Keep the log view pinned to the newest line
   useEffect(() => {
-    logsEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    const el = logViewRef.current
+    if (el) el.scrollTop = el.scrollHeight
   }, [logs])
 
-  const handleStartExecution = async () => {
+  const start = async () => {
+    setStartError(null)
     setPhase('running')
     try {
-      await fetch('http://localhost:8001/api/simulate/reset')
       await api.startSimulation(attackType, 1.5)
-    } catch (err) { console.warn(err) }
+    } catch (err) {
+      setStartError(err.message.includes('409') ? 'Another simulation is already running.' : `Couldn't start the simulation (${err.message}).`)
+    }
   }
 
-  const handleStop = async () => {
-     try { await api.stopSimulation() } catch {}
-     onStop()
-  }
-
-  if (status.status === 'completed' || status.progress >= 100) {
-    return <div style={{ padding: '60px 40px', maxWidth: '1000px', margin: '0 auto' }}>
-      <SimulationSummary profile={profile} alerts={alerts} logs={logs} onBack={handleStop} />
-    </div>
+  const stop = async () => {
+    try { await api.stopSimulation() } catch { /* already stopped */ }
+    onBack()
   }
 
   if (phase === 'briefing') {
-    return <AttackBriefing attackType={attackType} profile={profile} onStart={handleStartExecution} />
+    return <AttackBriefing attackType={attackType} profile={profile} onStart={start} />
+  }
+
+  if (status.status === 'completed' || status.progress >= 100) {
+    return <SimulationSummary profile={profile} alerts={alerts} logs={logs} onBack={onBack} />
   }
 
   return (
-    <div className={`sim-dashboard-container ${redAlert ? 'red-alert' : ''}`}>
-      <div className="dashboard-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-           <h2 style={{ margin: 0, fontSize: '1.8rem', fontWeight: 900 }}>{profile?.name}</h2>
-           <span className="eyebrow" style={{ color: 'var(--red)', background: 'rgba(255,59,48,0.1)', padding: '4px 12px', borderRadius: 20 }}>
-             <span className="pulse-dot" style={{ background: 'var(--red)', width: 6, height: 6, marginRight: 8 }} />
-             IN PROGRESS
-           </span>
+    <div className="clamp wide fade-in">
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 18 }}>
+        <div style={{ flex: 1 }}>
+          <div className="title-2">{profile?.name || 'Simulation'}</div>
+          <div className="caption" style={{ marginTop: 2 }}>
+            {status.status === 'paused' ? 'Paused' : <span className="pulse">Running</span>}
+            {status.current_attack ? ` · ${status.current_attack}` : ''}
+          </div>
         </div>
-        <button className="card-btn" style={{ width: 'auto', background: 'rgba(255,59,48,0.1)', color: 'var(--red)', border: '1px solid rgba(255,59,48,0.2)', padding: '10px 24px' }} onClick={handleStop}>
-          ABORT SIMULATION
-        </button>
+        <button className="btn destructive" onClick={stop}><Icon name="stop" size={14} /> Stop</button>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 360px', gap: 24 }}>
+      {startError && (
+        <div className="banner" style={{ marginBottom: 16, background: 'rgba(199,22,43,0.18)' }}>
+          <Icon name="warning" size={16} style={{ color: 'var(--red)' }} />
+          <div>{startError}</div>
+        </div>
+      )}
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 22 }}>
+        <div className="progress" style={{ flex: 1 }}><div style={{ width: `${status.progress || 0}%` }} /></div>
+        <span className="caption numeric" style={{ width: 36, textAlign: 'right' }}>{Math.round(status.progress || 0)}%</span>
+      </div>
+
+      <div className="split">
         <div>
-           {/* Progress */}
-           <div style={{ marginBottom: 24 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-                 <span className="eyebrow">MISSION PROGRESS</span>
-                 <span className="stat-num">{Math.round(status.progress)}%</span>
-              </div>
-              <div className="progress-track" style={{ height: 10, background: 'rgba(255,255,255,0.05)', borderRadius: 20 }}>
-                 <div className="progress-fill" style={{ 
-                   width: `${status.progress}%`, 
-                   background: 'linear-gradient(90deg, #0A84FF, #64D2FF)',
-                   boxShadow: '0 0 20px rgba(10,132,255,0.6)',
-                   borderRadius: 20
-                 }} />
-               </div>
-           </div>
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 12 }}>
+            <div className="linked">
+              <button className={`btn small ${view === 'logs' ? 'active' : ''}`} onClick={() => setView('logs')}>Logs</button>
+              <button className={`btn small ${view === 'alerts' ? 'active' : ''}`} onClick={() => setView('alerts')}>
+                Alerts{alerts.length ? ` (${alerts.length})` : ''}
+              </button>
+            </div>
+          </div>
 
-           {/* Forensic Log Suite */}
-           <div className="card" style={{ padding: 0, overflow: 'hidden', minHeight: 600, display: 'flex', flexDirection: 'column', position: 'relative' }}>
-              <div className="scanline" />
-              <div className="tab-strip" style={{ borderRadius: 0, border: 'none', borderBottom: '1px solid var(--sep)', background: 'rgba(0,0,0,0.3)', display: 'flex', gap: 32, padding: '0 24px' }}>
-                 <div className={`tab ${activeTab === 'logs' ? 'active' : ''}`} onClick={() => setActiveTab('logs')} style={{ padding: '16px 0', fontSize: '0.85rem', fontWeight: 800, cursor: 'pointer', opacity: activeTab === 'logs' ? 1 : 0.4, borderBottom: activeTab === 'logs' ? '2px solid var(--blue)' : 'none' }}>TACTICAL LOGS</div>
-                 <div className={`tab ${activeTab === 'alerts' ? 'active' : ''}`} onClick={() => setActiveTab('alerts')} style={{ padding: '16px 0', fontSize: '0.85rem', fontWeight: 800, cursor: 'pointer', opacity: activeTab === 'alerts' ? 1 : 0.4, borderBottom: activeTab === 'alerts' ? '2px solid var(--red)' : 'none' }}>ALERTS ({alerts.length})</div>
-              </div>
-
-             <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
-               <div style={{ flex: 1, overflowY: 'auto', padding: '12px' }}>
-                 {activeTab === 'logs' ? (
-                   <div>
-                     {logs.map((log, i) => (
-                       <div key={i} className={`mono log-line phase-${log.logPhase}`}
-                            onClick={() => setSelectedLog(log)}
-                            style={{ 
-                               fontSize: '0.78rem', padding: '10px', 
-                               color: log.logPhase === 'attack' ? 'var(--red)' : 'rgba(255,255,255,0.4)',
-                               background: selectedLog === log ? 'rgba(255,255,255,0.03)' : 'transparent',
-                               display: 'flex', gap: 12, cursor: 'pointer', borderRadius: 6
-                            }}>
-                         <span style={{ color: 'rgba(255,255,255,0.15)', minWidth: 70 }}>[{new Date(log.timestamp).toLocaleTimeString()}]</span>
-                         <span style={{ flex: 1 }}>{log.logPhase === 'normal' ? '☁️ ' : '🔥 '}{log.message}</span>
-                       </div>
-                     ))}
-                     <div ref={logsEndRef} />
-                   </div>
-                 ) : (
-                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                     {alerts.length === 0 ? <div style={{ textAlign: 'center', padding: 40, opacity: 0.5 }}>Monitoring...</div> :
-                       alerts.map((a, i) => (
-                         <div key={i} className="card" style={{ borderLeft: '4px solid var(--red)', background: 'rgba(255,69,58,0.05)' }}>
-                            <div className="eyebrow" style={{ color: 'var(--red)' }}>DETECTION · {a.alert_id}</div>
-                            <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>{a.description}</div>
-                         </div>
-                       ))
-                     }
-                   </div>
-                 )}
-               </div>
-
-               {/* Forensics Intelligence Panel */}
-               {selectedLog && (
-                 <div className="anim-slide-in-right" style={{ width: '300px', background: 'rgba(255,255,255,0.02)', padding: '20px', borderLeft: '1px solid rgba(255,255,255,0.05)', display: 'flex', flexDirection: 'column', gap: 20 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                       <div className="eyebrow" style={{ color: 'var(--blue)' }}>Tactical Intel</div>
-                       <button onClick={() => setSelectedLog(null)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', opacity: 0.4 }}>✕</button>
+          {view === 'logs' ? (
+            <div className="log-view" ref={logViewRef}>
+              {logs.length === 0 && <div className="log-line pulse" style={{ cursor: 'default' }}>Waiting for events…</div>}
+              {logs.map((log, i) => (
+                <div key={i}
+                     className={`log-line ${log.logPhase === 'attack' ? 'attack' : ''} ${selectedLog === log ? 'selected' : ''}`}
+                     onClick={() => setSelectedLog(log)}>
+                  <span className="log-time">{new Date(log.timestamp).toLocaleTimeString()}</span>
+                  <span>{log.message}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="boxed-list">
+              {alerts.length === 0
+                ? <div className="row dim">No alerts yet.</div>
+                : alerts.map((a, i) => (
+                    <div key={i} className="row">
+                      <Icon name="warning" size={16} style={{ color: 'var(--red)' }} />
+                      <div className="row-text">
+                        <div className="row-title">{a.description}</div>
+                        <div className="row-subtitle mono">{a.alert_id}</div>
+                      </div>
+                      <span className="caption">{new Date(a.receivedAt).toLocaleTimeString()}</span>
                     </div>
-                    <div>
-                       <div className="meta-label">Technical Analysis</div>
-                       <div style={{ fontSize: '0.8rem', color: '#fff', lineHeight: 1.5 }}>{selectedLog.explanation}</div>
-                    </div>
-                    <div style={{ padding: 12, background: 'rgba(52,199,89,0.05)', borderRadius: 8 }}>
-                       <div className="meta-label" style={{ color: 'var(--green)' }}>Prevention</div>
-                       <div style={{ fontSize: '0.75rem' }}>{selectedLog.prevention}</div>
-                    </div>
-                    <div>
-                       <div className="meta-label">Remediation</div>
-                       <div style={{ padding: 10, background: '#000', borderRadius: 6, fontSize: '0.65rem', color: 'var(--blue)', border: '1px solid rgba(10,132,255,0.2)' }}>{selectedLog.code}</div>
-                    </div>
-                 </div>
-               )}
-             </div>
-           </div>
+                  ))}
+            </div>
+          )}
         </div>
 
         <div>
-           <NetworkTopology activeLayer={activeLayer} attackStarted={attackStarted} />
-           <div className="card anim-fade-up" style={{ borderLeft: '4px solid var(--blue)' }}>
-              <div className="eyebrow">Tactical Telemetry</div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 12 }}>
-                 <div className="stat-num" style={{ fontSize: '1.4rem' }}>{status.progress > 50 ? 'FAST' : 'STABLE'}</div><div className="meta-label">Status</div>
-                 <div className="stat-num" style={{ fontSize: '1.4rem', color: 'var(--orange)' }}>Active</div><div className="meta-label">Sensor</div>
-              </div>
-           </div>
+          <Topology activeLayer={activeLayer} attackStarted={attackStarted} />
+
+          <div className="group" style={{ marginTop: 20 }}>
+            <div className="group-header"><div className="heading">Event details</div></div>
+            <div className="boxed-list" style={{ padding: 16, fontSize: 13 }}>
+              {selectedLog ? (
+                <div className="fade-in" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  <div>
+                    <div className="caption" style={{ marginBottom: 4 }}>Analysis</div>
+                    <div style={{ lineHeight: 1.55 }}>{selectedLog.explanation}</div>
+                  </div>
+                  {selectedLog.prevention && (
+                    <div>
+                      <div className="caption" style={{ marginBottom: 4 }}>Prevention</div>
+                      <div style={{ lineHeight: 1.55 }}>{selectedLog.prevention}</div>
+                    </div>
+                  )}
+                  {selectedLog.code && <pre className="code">{selectedLog.code}</pre>}
+                </div>
+              ) : (
+                <div className="dim">Select a log line to see what it means.</div>
+              )}
+            </div>
+          </div>
         </div>
       </div>
     </div>

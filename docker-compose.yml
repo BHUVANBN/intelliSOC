@@ -50,9 +50,16 @@ services:
       - CONFIDENCE_MEDIUM=${CONFIDENCE_MEDIUM:-0.55}
       - BATCH_WINDOW_MS=${BATCH_WINDOW_MS:-500}
       - SUPPRESSION_WINDOW_S=${SUPPRESSION_WINDOW_S:-300}
+      - ENABLE_MITIGATION_EXEC=${ENABLE_MITIGATION_EXEC:-true}
+      - LLM_ENABLED=${LLM_ENABLED:-true}
+      - LLM_API_URL=${LLM_API_URL:-http://host.docker.internal:11434/api/generate}
+      - LLM_MODEL=${LLM_MODEL:-llama3.2}
+      - LLM_TIMEOUT_S=${LLM_TIMEOUT_S:-10}
     networks:
       threat_net:
         ipv4_address: 172.25.0.20
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # lets the agent reach an Ollama LLM on the host
     pid: "host"
     cap_add:
       - NET_ADMIN

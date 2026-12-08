@@ -33,10 +33,6 @@ class ApiService {
     return this.post('/api/simulate/start', { attack_type: attackType, speed });
   }
 
-  async startCombo(attackTypes, speed = 1.0) {
-    return this.post('/api/simulate/start-combo', { attack_types: attackTypes, speed });
-  }
-
   async stopSimulation() {
     return this.post('/api/simulate/stop', {});
   }
@@ -49,21 +45,17 @@ class ApiService {
     return this.post('/api/simulate/resume', {});
   }
 
-  async updateSpeed(speed) {
-    return this.post('/api/simulate/speed', { speed });
-  }
-
   async getSimulationStatus() {
     return this.get('/api/simulate/status');
   }
 
-  // Alerts
-  async getAlerts(limit = 50) {
-    return this.get(`/alerts/?limit=${limit}`);
+  // Incidents
+  async getIncidents(limit = 50) {
+    return this.get(`/api/incidents?limit=${limit}`);
   }
 
-  async clearAlerts() {
-    return this.post('/alerts/clear', {});
+  async mitigate(incidentId) {
+    return this.post('/api/playbook/mitigate', { incident_id: incidentId });
   }
 
   // Health check

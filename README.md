@@ -6,6 +6,14 @@ intelli-SOC is a next-generation Security Operations Center (SOC) platform that 
 
 ---
 
+## 🎬 Demo
+
+[![intelli-SOC demo video — click to play](docs/demo/intelliSOC-demo-poster.jpg)](docs/demo/intelliSOC-demo.mp4)
+
+**[▶ Watch the 4-minute demo](docs/demo/intelliSOC-demo.mp4)**, a narrated, captioned walkthrough of the architecture, a live attack run, the dashboard, playbooks with automated mitigation, the simulation lab and the ML pipeline. Every dashboard shot is a real recording of the running stack. Captions: [`.vtt`](docs/demo/intelliSOC-demo.vtt) · [`.srt`](docs/demo/intelliSOC-demo.srt).
+
+---
+
 ## 🌟 Key Features
 
 - **🧠 Explainable AI (XAI)**: Uses **XGBoost 2.0** with **SHAP** values to provide human-readable explanations for every alert. No more "the model said so"—know *why* it flagged a flow with feature-level insights.
@@ -62,7 +70,7 @@ intelli-SOC operates on a distributed containerized architecture designed for sc
 | **Machine Learning** | XGBoost 2.0, scikit-learn, SHAP, SMOTE |
 | **Detection Agent** | Python 3.11, Scapy, psutil, auditd |
 | **Backend API** | FastAPI, Uvicorn, Redis Streams |
-| **Frontend UI** | React 18, Recharts, Framer Motion |
+| **Frontend UI** | React 18, Recharts, Yaru theme & icons |
 | **Infrastructure** | Docker Compose, Kali Linux, Ubuntu 22.04 |
 | **Dataset** | CICIDS 2017 (UNB) & Statistically-Accurate Synthetic Data |
 
@@ -76,10 +84,14 @@ intelli-SOC operates on a distributed containerized architecture designed for sc
 - Python 3.11+ (for ML training)
 
 ### 2. Setup Environment
-```bash
-# Setup environment variables
-cp .env.example .env  # Update ports if needed
-```
+The repo ships a `.env` with non-conflicting host ports (Redis `6380`, API `8001`, Dashboard `3001`). Edit it if those ports are taken.
+
+| Variable | Default | Purpose |
+|:---|:---|:---|
+| `API_PORT` / `DASHBOARD_PORT` / `REDIS_PORT` | `8001` / `3001` / `6380` | Host port mappings |
+| `LISTEN_IFACE` | `eth0` | Interface the agent sniffs |
+| `ENABLE_MITIGATION_EXEC` | `true` | Set `false` to make "Execute Mitigation" a dry run |
+| `LLM_ENABLED` / `LLM_API_URL` / `LLM_MODEL` | `true` / Ollama on `localhost:11434` / `llama3.2` | Optional LLM-written playbooks (falls back to templates) |
 
 ### 3. Train the ML Model
 You can train on the full CICIDS dataset or use our synthetic generator for quick demos.
@@ -98,7 +110,13 @@ python preprocess.py --synthetic
 # Common: Train and Export
 python train.py
 python export_model.py
+
+# Optional: retrain the endpoint (process-behaviour) model
+python generate_endpoint_data.py
+python train_endpoint.py   # writes straight to user/agent/inference/models/
 ```
+
+A pre-trained endpoint model is already in `user/agent/inference/models/`. If no network model is present, the agent starts in heuristic mode.
 
 ### 4. Launch with Docker
 ```bash
@@ -115,7 +133,7 @@ docker compose up -d
 
 Launch orchestrated attacks via the interactive CLI to test detection:
 ```bash
-docker exec -it intelli-soc-attacker python3 /app/scripts/attack_cli.py
+docker exec -it intelli_attacker python3 /app/scripts/attack_cli.py
 ```
 
 | Threat | MITRE ID | Description |
@@ -130,7 +148,7 @@ docker exec -it intelli-soc-attacker python3 /app/scripts/attack_cli.py
 
 ## 📊 Dashboard Overview
 
-The SOC Dashboard provides a unified view of the security posture:
+The dashboard follows the Ubuntu desktop look (Yaru Sage Dark, libadwaita-style layout) and uses Yaru symbolic icons (CC BY-SA 4.0, see `dashboard/public/icons/ATTRIBUTION.md`). It provides a unified view of the security posture:
 - **Incident Feed**: Real-time cards with SHAP explainability and quick-action playbooks.
 - **MITRE Panel**: Dynamic grid highlighting active techniques.
 - **Threat Timeline**: 15-minute rolling window of traffic spikes and incident frequency.
@@ -145,9 +163,16 @@ The SOC Dashboard provides a unified view of the security posture:
 |:---|:---|:---|
 | `GET` | `/health` | System status & model metadata |
 | `GET` | `/api/incidents` | List recent security incidents |
+| `GET` | `/api/stats` | Aggregated counts by threat class & severity |
 | `GET` | `/api/playbook/{id}` | Dynamic response guide for incident |
+| `POST` | `/api/playbook/mitigate` | Run the server-generated mitigation for `{"incident_id": ...}` |
 | `GET` | `/api/mitre/navigator` | Export MITRE Navigator layer JSON |
+| `GET` | `/api/simulate/profiles` | Available simulation scenarios |
+| `POST` | `/api/simulate/start` | Start a simulation `{"attack_type": ..., "speed": 1.0}` |
 | `WS` | `/ws/alerts` | Real-time WebSocket alert stream |
+| `WS` | `/ws/simulation` | Simulation log / alert / progress stream |
+
+> **Security note:** `/api/playbook/mitigate` never runs a client-supplied script. The server rebuilds the script from the stored incident and interpolates only validated IPs and PIDs. LLM output is advisory and is never executed.
 
 ---
 
@@ -161,8 +186,8 @@ The SOC Dashboard provides a unified view of the security posture:
 ├── docs/               # Documentation & Demo scripts
 ├── ml_training/        # Model training pipeline & synthetic gen
 ├── user/               # Victim container & Detection Agent
-│   ├── agent/          # Core detection logic (Inference, Correlator)
-│   └── models/         # Pre-trained XGBoost artifacts
+│   └── agent/          # Core detection logic (Inference, Correlator)
+│       └── inference/models/  # Model artifacts (endpoint model pre-trained)
 ├── docker-compose.yml  # Orchestration
 └── start.sh            # Global startup script
 ```
